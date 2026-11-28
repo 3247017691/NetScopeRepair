@@ -12,7 +12,7 @@
                     </StackPanel>
                     <StackPanel>
                         <TextBlock x:Name="LatencyReadout" Text="—" FontFamily="{StaticResource MonoFont}" FontSize="26" FontWeight="Medium" Foreground="{StaticResource SubtleText}" HorizontalAlignment="Right"/>
-                        <TextBlock Text="出口延迟 ms（未测得）" FontSize="10.5" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" Margin="0,5,0,0"/>
+                        <TextBlock x:Name="LatencyLabel" Text="出口延迟 ms（未测得）" FontSize="10.5" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" Margin="0,5,0,0"/>
                     </StackPanel>
                 </StackPanel>
             </DockPanel>

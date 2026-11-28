@@ -1,8 +1,10 @@
 namespace NetScope.Maintenance;
 
-/// <summary>One post-repair measurement round. Every flag is measured, never assumed.</summary>
+/// <summary>One post-repair measurement round. Every flag is measured, never assumed.
+/// Latencies are real request durations; null means the path was not successfully measured.</summary>
 public sealed record PostCheckObservation(
-    int BestRouteIndex, bool PhysicalInternet, bool DnsOk, bool DirectOk, bool ProxyOk, bool ProxyAlive);
+    int BestRouteIndex, bool PhysicalInternet, bool DnsOk, bool DirectOk, bool ProxyOk, bool ProxyAlive,
+    double? ProxyLatencyMs = null, double? DirectLatencyMs = null);
 
 /// <summary>Classified post-check outcome. CauseClass: None / A/B / C / D / E (desktop script semantics).</summary>
 public sealed record PostCheckResult(

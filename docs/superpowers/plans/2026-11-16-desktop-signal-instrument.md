@@ -1,5 +1,7 @@
 # 「信号仪」桌面重构 Implementation Plan
 
+> 2026-11-17 状态回填：代码任务经 git 与代码核实后勾选；交接包真·分步进度（HandoffExporter 无 IProgress 钩子，留待 exporter 增强）与实机验收/走查（Task 7 Step 3、Task 11 Step 4）保留未勾选。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 把 NetScope.Desktop 重构为「修复一等公民」的信号仪界面：白底 Qoder-light 中性色 + IBM Plex + 实时网络路径仪器主角 + 双层左栏 + 分阶段修复流 + 克制且按耗时分级反馈的动效。
@@ -42,6 +44,8 @@
 
 ### Task 1: 设计 token + UiText 画刷
 
+> 2026-11-17 状态回填：已核实完成（c5f2d6a；Theme.xaml AccentColor=#0E7C66、Unknown/Recess token 与 UiText 新画刷均在代码中，DesignTokensTests 在 tests/Desktop）。
+
 **Files:**
 - Modify: `src/NetScope.Desktop/Resources/Theme.xaml:4-78`（Color 值 + UiFont + 新增 token）
 - Modify: `src/NetScope.Desktop/Resources/Theme.xaml:177-217`（PrimaryButton 背景）
@@ -51,7 +55,7 @@
 **Interfaces:**
 - Produces: token brush keys 不变（`Canvas/Rail/Surface/SubtleSurface/HoverSurface/Line/LineSubtle/Ink/Muted/SubtleText/Accent/AccentInteractive/AccentLight/AccentBorder/AccentDeep/Ok/OkBg/OkBorder/Warn*/Bad*/Gap*/HoverBorder/ScrollThumbHover`），新增 `Unknown` brush；`UiText.AccentBrush` 等为新值。后续所有任务依赖这些 key。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```csharp
 // tests/Desktop/DesignTokensTests.cs
@@ -91,12 +95,12 @@ public sealed class DesignTokensTests
 }
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `dotnet test tests/Desktop/NetScope.Desktop.Tests.csproj --filter "FullyQualifiedName~DesignTokensTests"`
 Expected: FAIL（AccentBrush 仍是 0x5E6AD2）。
 
-- [ ] **Step 3: 替换 Theme.xaml 调色板值**
+- [x] **Step 3: 替换 Theme.xaml 调色板值**
 
 把 `Theme.xaml:4-39` 的 Color 值按 spec §4.1 表替换（key 不变）。关键值：
 `CanvasColor #FFFFFF`、`RailColor #F7F8FA`、`SurfaceColor #FFFFFF`、`SubtleSurfaceColor #F8F9FB`、`HoverSurfaceColor #F0F2F5`、`LineColor #E8EAED`、`LineSubtleColor #EFF1F4`、`InkColor #1F2329`、`MutedColor #6B7280`、`SubtleTextColor #9AA0A8`、`AccentColor #0E7C66`、`AccentInteractiveColor #0C6B58`、`AccentLightColor #E6F2EE`、`AccentBorderColor #BFE0D6`、`AccentDeepColor #0A5A4A`、`OkColor #177A4C`/`OkBgColor #E7F6EE`/`OkBorderColor #BFE6D2`、`WarnColor #B45309`/`WarnBgColor #FBF0E2`/`WarnBorderColor #F0D3A8`、`BadColor #C0392B`/`BadBgColor #FBEAEA`/`BadBorderColor #F2C4C4`、`GapColor #6B7280`/`GapBgColor #F8F9FB`/`GapBorderColor #E8EAED`、`HoverBorderColor #D3D8DE`、`ScrollThumbHoverColor #B6BCC4`。
@@ -108,11 +112,11 @@ Expected: FAIL（AccentBrush 仍是 0x5E6AD2）。
 <SolidColorBrush x:Key="Recess" Color="{StaticResource SubtleSurfaceColor}" />
 ```
 
-- [ ] **Step 4: PrimaryButton 改信号青绿**
+- [x] **Step 4: PrimaryButton 改信号青绿**
 
 `Theme.xaml` PrimaryButton：`Background` `#151B21`→`{StaticResource Accent}`；hover `#282F35`→`{StaticResource AccentInteractive}`；pressed `#373E45`→`{StaticResource AccentDeep}`。
 
-- [ ] **Step 5: 同步 UiText 画刷（Rows.cs:159-178）**
+- [x] **Step 5: 同步 UiText 画刷（Rows.cs:159-178）**
 
 ```csharp
 public static readonly Brush OkBrush = Frozen(0x17, 0x7A, 0x4C);
@@ -132,12 +136,12 @@ public static readonly Brush AccentBgBrush = Frozen(0xE6, 0xF2, 0xEE);
 public static readonly Brush AccentBorderBrush = Frozen(0xBF, 0xE0, 0xD6);
 ```
 
-- [ ] **Step 6: 运行测试通过 + 构建**
+- [x] **Step 6: 运行测试通过 + 构建**
 
 Run: `dotnet test tests/Desktop/NetScope.Desktop.Tests.csproj --filter "FullyQualifiedName~DesignTokensTests"` → PASS
 Run: `dotnet build NetScopeRepair.slnx` → 0 警告 0 错误（若有旧色值断言失败，见 Task 11 统一更新；此处先确保新测试绿）。
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add src/NetScope.Desktop/Resources/Theme.xaml src/NetScope.Desktop/ViewModels/Rows.cs tests/Desktop/DesignTokensTests.cs
@@ -148,6 +152,8 @@ git commit -m "feat(desktop-ui): signal-instrument palette tokens + UiText brush
 
 ### Task 2: IBM Plex 字体内嵌
 
+> 2026-11-17 状态回填：已核实完成（e826b6c；Resources/Fonts 含 IBMPlexSans 四权重 + IBMPlexMono 两权重 + OFL 许可证，Inter 已移除，UiFont/MonoFont 指向内嵌 Plex）。
+
 **Files:**
 - Create: `src/NetScope.Desktop/Resources/Fonts/IBMPlexSans-{Regular,Medium,SemiBold,Bold}.ttf`、`IBMPlexMono-{Regular,Medium}.ttf`、`IBMPlex-LICENSE.txt`
 - Delete: `src/NetScope.Desktop/Resources/Fonts/Inter-*.ttf`、`Inter-LICENSE.txt`
@@ -157,7 +163,7 @@ git commit -m "feat(desktop-ui): signal-instrument palette tokens + UiText brush
 **Interfaces:**
 - Produces: `UiFont` = Plex Sans pack URI；`MonoFont` key = Plex Mono pack URI。后续视图用 `{StaticResource UiFont}`/`{StaticResource MonoFont}`。
 
-- [ ] **Step 1: 获取 OFL 字体**
+- [x] **Step 1: 获取 OFL 字体**
 
 Run（在仓库根，用 gh 下载官方 IBM Plex release 并解压所需 TTF）:
 ```bash
@@ -165,7 +171,7 @@ gh release download --repo IBM/plex --pattern "*.zip" --dir C:/Temp/plex --clobb
 ```
 从解压包取 `ibm-plex-sans` 的 `IBMPlexSans-Regular.ttf`/`-Medium.ttf`/`-SemiBold.ttf`/`-Bold.ttf` 与 `ibm-plex-mono` 的 `IBMPlexMono-Regular.ttf`/`-Medium.ttf`，复制到 `src/NetScope.Desktop/Resources/Fonts/`；复制其 `LICENSE.txt`（OFL）为 `IBMPlex-LICENSE.txt`。若 release 资产名不同，用 `gh release view --repo IBM/plex` 查实际资产名再下载。
 
-- [ ] **Step 2: 替换 csproj 资源**
+- [x] **Step 2: 替换 csproj 资源**
 
 `NetScope.Desktop.csproj` 把 Inter 四行 `<Resource Include="Resources\Fonts\Inter-*.ttf" />` 与 Inter-LICENSE 的 `<Content>` 替换为：
 ```xml
@@ -179,7 +185,7 @@ gh release download --repo IBM/plex --pattern "*.zip" --dir C:/Temp/plex --clobb
 ```
 删除磁盘上的 Inter-*.ttf 与 Inter-LICENSE.txt。
 
-- [ ] **Step 3: 更新 FontFamily**
+- [x] **Step 3: 更新 FontFamily**
 
 `Theme.xaml:78`：
 ```xml
@@ -188,7 +194,7 @@ gh release download --repo IBM/plex --pattern "*.zip" --dir C:/Temp/plex --clobb
 ```
 `Mono` 样式（`:135-141`）的 `FontFamily` `Cascadia Mono, Consolas, Courier New` → `{StaticResource MonoFont}`。
 
-- [ ] **Step 4: 构建 + 字重解析验证**
+- [x] **Step 4: 构建 + 字重解析验证**
 
 Run: `dotnet build NetScopeRepair.slnx` → 0 警告。
 验证（临时 STA 控制台或测试）：`new FontFamily(new Uri("pack://application:,,,/Resources/Fonts/"), "#IBM Plex Sans").GetTypefaces()` 应含 Normal/Medium/SemiBold/Bold。把该断言加入 `tests/Desktop/DesignTokensTests.cs`：
@@ -207,7 +213,7 @@ public void Plex_sans_resolves_four_weights()
 ```
 Run: `dotnet test tests/Desktop/NetScope.Desktop.Tests.csproj --filter "FullyQualifiedName~Plex_sans"` → PASS（需 STA；若测试程序集非 STA，用 `[StaFact]` 或在 STA 线程跑，参照现有 Desktop 测试约定）。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/NetScope.Desktop/Resources/Fonts src/NetScope.Desktop/NetScope.Desktop.csproj src/NetScope.Desktop/Resources/Theme.xaml tests/Desktop/DesignTokensTests.cs
@@ -217,6 +223,8 @@ git commit -m "feat(desktop-ui): embed IBM Plex Sans/Mono, replace Inter"
 ---
 
 ### Task 3: NetworkPathModel 仪器投影（TDD）
+
+> 2026-11-17 状态回填：已核实完成（0bbf1a1；NetworkPathModel/PathStation/PathStationState 与 NetworkPathModelTests 均在代码中）。注：本任务当时范围决策为 LatencyReadout 恒「—」（见 Step 1/3 原验收，保留不改）；2026-11-17 后续增强已点亮延迟读数——NetworkPathModel.LatencyReadout 现有实测来源（MaintenanceSnapshot.ProxyLatencyMs / PostCheckObservation.ProxyLatencyMs+DirectLatencyMs），控件 Apply 同步更新 LatencyReadout 与 LatencyLabel（当前工作区代码，待提交）。
 
 **Files:**
 - Create: `src/NetScope.Desktop/ViewModels/NetworkPathModel.cs`
@@ -231,7 +239,7 @@ git commit -m "feat(desktop-ui): embed IBM Plex Sans/Mono, replace Inter"
   - `static NetworkPathModel NetworkPathModel.FromSnapshot(MaintenanceSnapshot snapshot, PostCheckResult? postCheck)`
   - `static NetworkPathModel NetworkPathModel.Unmeasured { get; }`（全 Unknown，读数「—」）
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```csharp
 // tests/Desktop/NetworkPathModelTests.cs
@@ -309,12 +317,12 @@ public sealed class NetworkPathModelTests
 }
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `dotnet test tests/Desktop/NetScope.Desktop.Tests.csproj --filter "FullyQualifiedName~NetworkPathModelTests"`
 Expected: FAIL（类型不存在）。
 
-- [ ] **Step 3: 实现投影**
+- [x] **Step 3: 实现投影**
 
 ```csharp
 // src/NetScope.Desktop/ViewModels/NetworkPathModel.cs
@@ -366,11 +374,11 @@ public sealed record NetworkPathModel(
 }
 ```
 
-- [ ] **Step 4: 运行通过**
+- [x] **Step 4: 运行通过**
 
 Run: `dotnet test tests/Desktop/NetScope.Desktop.Tests.csproj --filter "FullyQualifiedName~NetworkPathModelTests"` → PASS（7 项）。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/NetScope.Desktop/ViewModels/NetworkPathModel.cs tests/Desktop/NetworkPathModelTests.cs
@@ -380,6 +388,8 @@ git commit -m "feat(desktop-ui): read-only network-path instrument projection"
 ---
 
 ### Task 4: 修复阶段 + 结论 + 问题↔修复配对（TDD）
+
+> 2026-11-17 状态回填：已核实完成（92df848；RepairStage 枚举、RepairItemRow、Stage/VerdictText/NetworkPath/RepairItems 与 RepairStageAndPairingTests 均在代码中）。
 
 **Files:**
 - Modify: `src/NetScope.Desktop/ViewModels/RepairStreamRows.cs`（增 `RepairStage`）
@@ -394,7 +404,7 @@ git commit -m "feat(desktop-ui): read-only network-path instrument projection"
   - `sealed class RepairItemRow : ViewModelBase`，ctor `(FindingRow? finding, ActionRow action)`；props `ProblemText`/`FixText`/`CodeRef`/`BeforeAfterText`/`RiskBadge`/`IsSelected`（双向委托 Action.IsSelected）/`HasFinding`。
   - `QuickRepairViewModel.Stage`（RepairStage，派生）、`VerdictText`（string）、`NetworkPath`（NetworkPathModel）、`RepairItems`（ObservableCollection<RepairItemRow>）。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```csharp
 // tests/Desktop/RepairStageAndPairingTests.cs
@@ -475,17 +485,17 @@ public sealed class RepairStageAndPairingTests : IDisposable
 }
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `dotnet test tests/Desktop/NetScope.Desktop.Tests.csproj --filter "FullyQualifiedName~RepairStageAndPairingTests"` → FAIL。
 
-- [ ] **Step 3: 增 RepairStage 枚举（RepairStreamRows.cs，RepairRunState 之后）**
+- [x] **Step 3: 增 RepairStage 枚举（RepairStreamRows.cs，RepairRunState 之后）**
 
 ```csharp
 public enum RepairStage { Inspect, Review, Execute, Verify }
 ```
 
-- [ ] **Step 4: ActionRow 增 Current/Desired（QuickRepairViewModel.cs:18-42）**
+- [x] **Step 4: ActionRow 增 Current/Desired（QuickRepairViewModel.cs:18-42）**
 
 ctor 内增 `Current = action.Current; Desired = action.Desired;`；增属性：
 ```csharp
@@ -493,7 +503,7 @@ public string? Current { get; }
 public string? Desired { get; }
 ```
 
-- [ ] **Step 5: 增 RepairItemRow（QuickRepairViewModel.cs，FindingRow 之后）**
+- [x] **Step 5: 增 RepairItemRow（QuickRepairViewModel.cs，FindingRow 之后）**
 
 ```csharp
 public sealed class RepairItemRow : ViewModelBase
@@ -522,7 +532,7 @@ public sealed class RepairItemRow : ViewModelBase
 ```
 （注：`BeforeAfterText` 的「→」是数据 before→after 连接符，属真实数据表达，非按钮装饰箭头，保留。）
 
-- [ ] **Step 6: VM 增 Stage/VerdictText/NetworkPath/RepairItems**
+- [x] **Step 6: VM 增 Stage/VerdictText/NetworkPath/RepairItems**
 
 字段：`private NetworkPathModel _networkPath = NetworkPathModel.Unmeasured;`
 属性：
@@ -561,12 +571,12 @@ Raise(nameof(VerdictText));
 ```
 增字段 `private PostCheckResult? _lastPostCheck;`，在 `ApplyAsync` 拿到 `report` 后赋 `_lastPostCheck = report.PostCheck;`（`RepairReport.PostCheck` 存在，`MaintenanceModels.cs:123`）。
 
-- [ ] **Step 7: 运行通过 + 构建**
+- [x] **Step 7: 运行通过 + 构建**
 
 Run: `dotnet test tests/Desktop/NetScope.Desktop.Tests.csproj --filter "FullyQualifiedName~RepairStageAndPairingTests"` → PASS。
 Run: `dotnet build NetScopeRepair.slnx` → 0 警告。
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add src/NetScope.Desktop/ViewModels/RepairStreamRows.cs src/NetScope.Desktop/ViewModels/QuickRepairViewModel.cs tests/Desktop/RepairStageAndPairingTests.cs
@@ -577,6 +587,8 @@ git commit -m "feat(desktop-ui): repair stage, verdict, problem-fix pairing, ins
 
 ### Task 5: 双层左栏 + 信息架构
 
+> 2026-11-17 状态回填：已核实完成（409cbe6；NavGroup/NavSection.Group、PrimarySection/SecondarySections/FooterSections、双层左栏 ShellView 与 ShellNavigationTests 均在代码中）。
+
 **Files:**
 - Modify: `src/NetScope.Desktop/ViewModels/MainViewModel.cs:8`（NavSection 增 Group）`:52-73`（Sections）
 - Modify: `src/NetScope.Desktop/Views/ShellView.xaml:15-108`（左栏）`:118-139`（顶栏）
@@ -586,7 +598,7 @@ git commit -m "feat(desktop-ui): repair stage, verdict, problem-fix pairing, ins
 - Consumes: `QuickRepairViewModel`（Task 4）、`HomeViewModel`（会话控制）。
 - Produces: `enum NavGroup { Primary, Secondary, Footer }`；`NavSection.Group`；`MainViewModel.Sections` 8 项首项为修复；`MainViewModel.PrimarySection`/`SecondarySections`/`FooterSections`。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```csharp
 // tests/Desktop/ShellNavigationTests.cs
@@ -634,18 +646,18 @@ public sealed class ShellNavigationTests
 }
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `dotnet test tests/Desktop/NetScope.Desktop.Tests.csproj --filter "FullyQualifiedName~ShellNavigationTests"` → FAIL。
 
-- [ ] **Step 3: NavSection 增 Group + NavGroup 枚举（MainViewModel.cs:8）**
+- [x] **Step 3: NavSection 增 Group + NavGroup 枚举（MainViewModel.cs:8）**
 
 ```csharp
 public enum NavGroup { Primary, Secondary, Footer }
 public sealed record NavSection(string Title, string Caption, ViewModelBase ViewModel, string IconGeometry = "", NavGroup Group = NavGroup.Secondary);
 ```
 
-- [ ] **Step 4: 重排 Sections（MainViewModel.cs:52-73）**
+- [x] **Step 4: 重排 Sections（MainViewModel.cs:52-73）**
 
 修复为首项（Group=Primary，扳手 geometry），二级组 5 项（诊断与证据/时间线/多客户端/导出/案例回放，Group=Secondary），设置/帮助 Group=Footer。移除「首页」导航项。扳手 geometry：
 `M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z`
@@ -657,21 +669,21 @@ public IEnumerable<NavSection> FooterSections => Sections.Where(s => s.Group == 
 ```
 `OpenRepairAsync`（`:220-231`）改用 `SelectedSection = PrimarySection;`。
 
-- [ ] **Step 5: ShellView 双层左栏**
+- [x] **Step 5: ShellView 双层左栏**
 
 把 `ShellView.xaml:47-106` 的单一 ListBox 替换为：顶部主入口（绑定 `PrimarySection`，panel 底 + 发丝边 + 扳手图标 + live 点）→ 分隔线 + 「观察与工具」组标题 → 二级 ListBox（`SecondarySections`，安静样式）→ 栏底 footer ListBox（`FooterSections`）。主入口模板用 `Surface` 底 + `Line` 边 + `Accent` 图标；二级项沿用现有 ListBoxItem 模板但 Foreground=`Muted`、选中=`Accent`。品牌区 Logo 不动。
 
-- [ ] **Step 6: 顶栏会话控制**
+- [x] **Step 6: 顶栏会话控制**
 
 `ShellView.xaml:126-137` 右侧保留状态 pill + `开始观察`/`暂停`/`立即诊断`（绑定 Home 命令，全局可用）；把「载入合成演示」按钮移到设置页（Task 10）或顶栏 overflow，保留 `LoadDemoCommand` 绑定与演示横幅。
 
-- [ ] **Step 7: 运行通过 + 构建 + 渲染**
+- [x] **Step 7: 运行通过 + 构建 + 渲染**
 
 Run: `dotnet test tests/Desktop/NetScope.Desktop.Tests.csproj --filter "FullyQualifiedName~ShellNavigationTests"` → PASS。
 Run: `dotnet build NetScopeRepair.slnx` → 0 警告。
 渲染：`dotnet run --project src/NetScope.Desktop -- --render-screens C:/Temp/ns-shots`（先确认 ScreenRenderer 不硬编码 9 页；若硬编码改为遍历 `Sections`）。目视左栏双层。
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add src/NetScope.Desktop/ViewModels/MainViewModel.cs src/NetScope.Desktop/Views/ShellView.xaml src/NetScope.Desktop/Services/ScreenRenderer.cs tests/Desktop/ShellNavigationTests.cs
@@ -682,6 +694,8 @@ git commit -m "feat(desktop-ui): two-tier rail, repair-first navigation, repair 
 
 ### Task 6: NetworkPathInstrument 控件
 
+> 2026-11-17 状态回填：已核实完成（efb6bf7；Controls/NetworkPathInstrument.xaml(.cs) 在代码中，Model 依赖属性 + 状态着色 + 闸门 draw-in 均已实现）。
+
 **Files:**
 - Create: `src/NetScope.Desktop/Controls/NetworkPathInstrument.xaml`
 - Create: `src/NetScope.Desktop/Controls/NetworkPathInstrument.xaml.cs`
@@ -690,7 +704,7 @@ git commit -m "feat(desktop-ui): two-tier rail, repair-first navigation, repair 
 - Consumes: `NetworkPathModel`/`PathStationState`（Task 3）、token brushes（Task 1）、`SystemParameters.ClientAreaAnimation`。
 - Produces: `UserControl NetworkPathInstrument`，`DataContext` 为 `NetworkPathModel`；依赖属性 `Model`（NetworkPathModel）；迹线 draw-in 在 Model 变化且动画开启时播放。
 
-- [ ] **Step 1: XAML（Viewbox + Canvas，760×128 坐标，对齐 mockup）**
+- [x] **Step 1: XAML（Viewbox + Canvas，760×128 坐标，对齐 mockup）**
 
 ```xml
 <UserControl x:Class="NetScope.Desktop.Controls.NetworkPathInstrument"
@@ -736,7 +750,7 @@ git commit -m "feat(desktop-ui): two-tier rail, repair-first navigation, repair 
 ```
 （站点标签位置实现时按 Viewbox 居中微调；健康/故障 Path 的显隐与颜色由 code-behind 按 Model 设置。）
 
-- [ ] **Step 2: code-behind（绑定 + 状态着色 + draw-in 闸门）**
+- [x] **Step 2: code-behind（绑定 + 状态着色 + draw-in 闸门）**
 
 ```csharp
 // src/NetScope.Desktop/Controls/NetworkPathInstrument.xaml.cs
@@ -808,11 +822,11 @@ public partial class NetworkPathInstrument : UserControl
 ```
 注：`GetFlattenedPathGeometry().Bounds.Width` 是近似弧长；实现时若揭示不自然，改用 `path.Data.GetFlattenedPathGeometry()` 逐段累加真实弧长。draw-in 结束后把 `StrokeDashArray` 置 null 恢复实线（动画 Completed 回调）。
 
-- [ ] **Step 3: 构建**
+- [x] **Step 3: 构建**
 
 Run: `dotnet build NetScopeRepair.slnx` → 0 警告。
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/NetScope.Desktop/Controls/NetworkPathInstrument.xaml src/NetScope.Desktop/Controls/NetworkPathInstrument.xaml.cs
@@ -823,6 +837,8 @@ git commit -m "feat(desktop-ui): network-path instrument control with gated draw
 
 ### Task 7: QuickRepairView 分阶段重构
 
+> 2026-11-17 状态回填：Step 1/2/4 已核实完成（ddf99f8；阶段 stepper + 仪器主角 + 配对列表 + 上下文主按钮的分阶段修复页在代码中）。Step 3 实机走查保留未勾选。
+
 **Files:**
 - Modify: `src/NetScope.Desktop/Views/QuickRepairView.xaml`（整体重写）
 
@@ -830,7 +846,7 @@ git commit -m "feat(desktop-ui): network-path instrument control with gated draw
 - Consumes: `QuickRepairViewModel.Stage/VerdictText/NetworkPath/RepairItems/Steps/LogLines`（Task 4）、`NetworkPathInstrument`（Task 6）、token styles（Task 1）。
 - Produces: 阶段 stepper + 仪器主角 + verdict + 问题↔修复列表 + 上下文主按钮 + 安静工具条 + 步骤/日志。
 
-- [ ] **Step 1: 重写视图结构**
+- [x] **Step 1: 重写视图结构**
 
 按 spec §6 与 mockup `signal-instrument-final.html` 重写 `QuickRepairView.xaml`，自上而下：
 1. **阶段 stepper**：4 个编号 chip（体检/看清问题/执行/自检），用 `DataTrigger` 绑 `Stage` 高亮当前、完成打勾。编号是真实顺序。
@@ -843,16 +859,18 @@ git commit -m "feat(desktop-ui): network-path instrument control with gated draw
 
 主按钮二次确认文案绑定 `ApplyButtonText`/`RestoreButtonText` 不变。
 
-- [ ] **Step 2: 构建 + 渲染目视**
+- [x] **Step 2: 构建 + 渲染目视**
 
 Run: `dotnet build NetScopeRepair.slnx` → 0 警告。
 Run: `dotnet run --project src/NetScope.Desktop -- --render-screens C:/Temp/ns-shots` → 目视修复页对齐 mockup。
 
 - [ ] **Step 3: 实机走查（用户常驻环境）**
 
+> 2026-11-17 状态回填：实机走查需用户常驻环境配合，未关闭，保留未勾选。
+
 运行 app：体检→看清（仪器填充、问题↔修复配对）→勾选→执行（二次确认）→自检；验证回滚、开/关代理、交给 AI。确认非管理员动作如实跳过。
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add src/NetScope.Desktop/Views/QuickRepairView.xaml
@@ -862,6 +880,8 @@ git commit -m "feat(desktop-ui): stage-guided repair page with instrument hero"
 ---
 
 ### Task 8: 动效（克制 · 分级 · 闸门）
+
+> 2026-11-17 状态回填：已核实完成（7f8b64f；实现采用共享 Controls/Motion.cs 助手统一闸门 SystemParameters.ClientAreaAnimation：仪器呼吸/扫描点/读数落定、按钮 hover lift、页面 crossfade、verdict/配对 reveal 均在代码中）。
 
 **Files:**
 - Modify: `src/NetScope.Desktop/Resources/Theme.xaml`（按钮 hover/press 过渡、stage chip 过渡）
@@ -873,28 +893,28 @@ git commit -m "feat(desktop-ui): stage-guided repair page with instrument hero"
 - Consumes: `SystemParameters.ClientAreaAnimation`（全局闸门）。
 - Produces: 动效对齐 spec §7.1–7.2 时序；关闭时静止无隐藏。
 
-- [ ] **Step 1: 仪器呼吸 + 扫描点（code-behind，闸门）**
+- [x] **Step 1: 仪器呼吸 + 扫描点（code-behind，闸门）**
 
 在 `NetworkPathInstrument.Apply` 末尾，若 `SystemParameters.ClientAreaAnimation`：对 `HealthyPath` 加 opacity 呼吸 `DoubleAnimation(1,0.5,0:0:1.6){AutoReverse=true,RepeatBehavior=Forever}`；可选扫描点（Canvas 上 Ellipse + `PointAnimationUsingPath` 沿 HealthyPath，dur 3.2s Repeat）。`Unloaded` 停止动画。关闭时不加。
 
-- [ ] **Step 2: 按钮微交互（Theme.xaml）**
+- [x] **Step 2: 按钮微交互（Theme.xaml）**
 
 PrimaryButton/QuietButton 模板加 `RenderTransform` TranslateTransform，hover `Y=-1`（~0.14s）、press `Y=0`；用 `EventTrigger` MouseEnter/MouseLeave/PreviewMouseDown 或 `VisualStateManager`。所有按钮 press 反馈 <0.3s。
 
-- [ ] **Step 3: 页面切换轻淡入（ShellView）**
+- [x] **Step 3: 页面切换轻淡入（ShellView）**
 
 `ContentControl Content="{Binding SelectedSection.ViewModel}"` 加 `ContentTemplate` 切换时的 opacity 0→1（~0.14s）；内容立即出现，淡入只是叠加。闸门关闭时直接显示。
 
-- [ ] **Step 4: verdict/列表 reveal + 读数落定（QuickRepairView）**
+- [x] **Step 4: verdict/列表 reveal + 读数落定（QuickRepairView）**
 
 verdict 与 RepairItems 行用 `Loaded` EventTrigger opacity 0→1 + TranslateY 6→0（~0.4s，回应测量结果）。读数落定：`NetworkPath` 变化时 PortReadout opacity 淡入（~0.3s）。reduced-motion 时 `Visibility`/Opacity 直接为 1，不隐藏。
 
-- [ ] **Step 5: 构建 + 渲染 + 开关验证**
+- [x] **Step 5: 构建 + 渲染 + 开关验证**
 
 Run: `dotnet build NetScopeRepair.slnx` → 0 警告。
 实机：系统「显示动画」开/关各走一遍——开时迹线 draw-in/呼吸、按钮微交互；关时一切静止、无内容隐藏、无 >1s 静默（长操作仍有 spinner/进度）。
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add src/NetScope.Desktop/Resources/Theme.xaml src/NetScope.Desktop/Controls/NetworkPathInstrument.xaml.cs src/NetScope.Desktop/Views/ShellView.xaml src/NetScope.Desktop/Views/QuickRepairView.xaml
@@ -905,6 +925,8 @@ git commit -m "feat(desktop-ui): purposeful motion gated by system animation set
 
 ### Task 9: 交接包分级反馈（TDD）
 
+> 2026-11-17 状态回填：Steps 1–5（UI 层 busy + 计时 + >8s 安抚）已核实完成（e385cb5，f7ecc59 合并；HandoffFeedbackTests 与「正在生成交接包…」/「日志较大，仍在打包…」文案均在代码中）。真·分步进度未实现：HandoffExporter 仍无 IProgress 钩子，明确留待 exporter 增强（本计划范围仅 UI 层），见下方保留项。
+
 **Files:**
 - Modify: `src/NetScope.Desktop/ViewModels/QuickRepairViewModel.cs:394-419`（HandoffAsync）
 - Test: `tests/Desktop/HandoffFeedbackTests.cs`
@@ -913,7 +935,7 @@ git commit -m "feat(desktop-ui): purposeful motion gated by system animation set
 - Consumes: `HandoffExporter.ExportAsync`（无 IProgress，Storage 范围外）、`Stopwatch`/`DispatcherTimer`（已有）。
 - Produces: handoff 期间 busy + 状态文字 + 计时；>8s 安抚文案。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```csharp
 // tests/Desktop/HandoffFeedbackTests.cs
@@ -955,29 +977,33 @@ public sealed class HandoffFeedbackTests
 }
 ```
 
-- [ ] **Step 2: 运行确认失败**
+- [x] **Step 2: 运行确认失败**
 
 Run: `dotnet test tests/Desktop/NetScope.Desktop.Tests.csproj --filter "FullyQualifiedName~HandoffFeedbackTests"` → FAIL（busy 期间状态文案不符）。
 
-- [ ] **Step 3: HandoffAsync 增分级反馈**
+- [x] **Step 3: HandoffAsync 增分级反馈**
 
 `HandoffAsync`（`:394-419`）开头 `IsBusy = true;` 后立即 `StatusMessage = "正在生成交接包（脱敏 + 打包），请稍候…";` 并启动计时（复用 `_stopwatch`/`_timer` 或独立计时）；用 `IProgress`-free 方式：导出任务完成后清 busy。增一个后台计时 tick：若 elapsed > 8s 且仍在跑，`StatusMessage = "日志较大，仍在打包…已耗时 " + elapsed + "s";`。完成沿用现「交接包已生成…」文案。
 
-- [ ] **Step 4: 运行通过 + 构建**
+- [x] **Step 4: 运行通过 + 构建**
 
 Run: `dotnet test tests/Desktop/NetScope.Desktop.Tests.csproj --filter "FullyQualifiedName~HandoffFeedbackTests"` → PASS。
 Run: `dotnet build NetScopeRepair.slnx` → 0 警告。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/NetScope.Desktop/ViewModels/QuickRepairViewModel.cs tests/Desktop/HandoffFeedbackTests.cs
 git commit -m "feat(desktop-ui): latency-tiered feedback for AI handoff export"
 ```
 
+- [ ] **后续增强（超出本计划范围）：交接包真·分步进度** —— 需 HandoffExporter 增加 IProgress 钩子；2026-11-17 核实仍未实现，明确留待 exporter 增强，本期仅 UI 层 busy + 计时 + >8s 安抚。
+
 ---
 
 ### Task 10: 首页降级 plumbing + 二级页面一致性
+
+> 2026-11-17 状态回填：已核实完成（ed6f079；Home 保留为会话管线且顶栏命令仍绑 Home，「载入合成演示」入口已移入 SettingsView，二级页面继承新 token）。
 
 **Files:**
 - Modify: `src/NetScope.Desktop/ViewModels/MainViewModel.cs`（Home 会话控制保留为管线，不暴露导航）
@@ -988,24 +1014,24 @@ git commit -m "feat(desktop-ui): latency-tiered feedback for AI handoff export"
 - Consumes: Task 5 的 8 项 Sections。
 - Produces: 首页功能（会话控制）经顶栏可达；演示入口在设置；二级页面全部继承新 token。
 
-- [ ] **Step 1: 确认 Home 管线不丢功能**
+- [x] **Step 1: 确认 Home 管线不丢功能**
 
 `MainViewModel` 仍构造 `Home`（会话状态/失败上报），顶栏 `开始观察/暂停/立即诊断` 绑 `Home.StartCommand/PauseCommand/DiagnoseCommand`。`HomeViewModel` 不再作为导航页；其健康概览由修复仪器取代。确认 `OnCycle`/`UpdateSessionState` 仍调 `Home.ApplyCycle/ApplySessionState`（不删）。
 
-- [ ] **Step 2: 演示入口移设置**
+- [x] **Step 2: 演示入口移设置**
 
 把「载入合成演示」按钮（`LoadDemoCommand`）加入 `SettingsView.xaml` 一个「演示」分区；从顶栏移除（Task 5 已留绑定）。保留演示横幅与合成标记逻辑。
 
-- [ ] **Step 3: 二级页面 token 一致性核查**
+- [x] **Step 3: 二级页面 token 一致性核查**
 
 逐页渲染目视：视图已用 token（无硬编码 hex，已确认）。检查是否残留旧靛蓝语义（如 `AccentLight` 选中态现在为青绿浅底，确认对比度）。必要时把个别 `FontWeight Bold` 调为 SemiBold（字阶 §4.3）。
 
-- [ ] **Step 4: 构建 + 全页渲染**
+- [x] **Step 4: 构建 + 全页渲染**
 
 Run: `dotnet build NetScopeRepair.slnx` → 0 警告。
 Run: `dotnet run --project src/NetScope.Desktop -- --render-screens C:/Temp/ns-shots` → 8 页全部目视。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/NetScope.Desktop/ViewModels/MainViewModel.cs src/NetScope.Desktop/Views/SettingsView.xaml
@@ -1016,6 +1042,8 @@ git commit -m "feat(desktop-ui): demote home to session plumbing, move demo entr
 
 ### Task 11: 全量验证 + 文档同步
 
+> 2026-11-17 状态回填：Step 1/2/3/5/6 已核实完成（4771aaf 断言对齐与 AGENTS.md 同步；渲染/冒烟产物经 5129bd4/9a80580 刷新，全套件 992 通过）。Step 4 实机验收保留未勾选。
+
 **Files:**
 - Modify: `tests/Desktop/*`（更新旧色值/页数断言，如 ReviewRegressionTests/T07R2*）
 - Modify: `AGENTS.md`（页面数 9→8、修复一等公民描述、字体 IBM Plex）
@@ -1025,29 +1053,33 @@ git commit -m "feat(desktop-ui): demote home to session plumbing, move demo entr
 - Consumes: 全部前置任务。
 - Produces: 0 警告构建 + 全绿测试 + 渲染/冒烟/实机通过 + 文档一致。
 
-- [ ] **Step 1: 更新受影响断言**
+- [x] **Step 1: 更新受影响断言**
 
 Run: `dotnet test NetScopeRepair.slnx` → 列出失败。凡断言旧靛蓝 `#5E6AD2`/旧灰/9 页/首页导航者，更新为新值/8 页/修复默认。不改引擎测试语义。
 
-- [ ] **Step 2: 全量构建 + 测试**
+- [x] **Step 2: 全量构建 + 测试**
 
 Run: `dotnet build NetScopeRepair.slnx` → 0 警告 0 错误。
 Run: `dotnet test NetScopeRepair.slnx` → 全绿（记录通过数）。
 
-- [ ] **Step 3: 渲染 + 冒烟**
+- [x] **Step 3: 渲染 + 冒烟**
 
 Run: `dotnet run --project src/NetScope.Desktop -- --render-screens C:/Temp/ns-final` → 8 页 PNG 逐张对照 mockup。
 Run: `dotnet run --project src/NetScope.Desktop -- --smoke-test C:/Temp/ns-smoke.json` → persisted=true、非合成、可导出。
 
 - [ ] **Step 4: 实机验收（用户常驻环境，需管理员配合）**
 
+> 2026-11-17 状态回填：实机验收需管理员与用户常驻环境配合，未关闭，保留未勾选。
+
 修复全流程 + 二次确认 + 回滚 + TUN 三字段（管理员）+ 非管理员跳过 + 动画开关 + reduced-motion + 交接包。反馈时序：按钮 press <0.3s、长操作进度/步骤、无 >1s 静默。
 
-- [ ] **Step 5: 文档同步**
+- [x] **Step 5: 文档同步**
 
 `AGENTS.md`：页面 9→8、修复一等公民、双层左栏、IBM Plex、信号仪仪器、动效闸门。README 截图如需刷新另起任务（本计划不含发布）。
 
-- [ ] **Step 6: Commit**
+> 2026-11-17 状态回填：AGENTS.md 同步已随 4771aaf 完成；README 截图刷新已由 9a80580 完成（docs/images 八页截图全部更新、测试数更新为 992），本步勾选。
+
+- [x] **Step 6: Commit**
 
 ```bash
 git add tests/Desktop AGENTS.md

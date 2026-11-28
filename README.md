@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet" alt=".NET 10" />
   <img src="https://img.shields.io/badge/platform-Windows-0078D6?logo=windows" alt="Windows" />
   <a href="https://github.com/3247017691/NetScopeRepair/releases"><img src="https://img.shields.io/github/v/release/3247017691/NetScopeRepair?label=release" alt="Release" /></a>
-  <img src="https://img.shields.io/badge/tests-992%20passing-brightgreen.svg" alt="Tests" />
+  <img src="https://img.shields.io/badge/tests-1026%20passing-brightgreen.svg" alt="Tests" />
 </p>
 
 <p align="center">
@@ -106,9 +106,29 @@ NetScope Repair 把这些变成 **可读的诊断结论 → 可勾选的修复�
 
 ### 方式一：下载发布版（推荐）
 
-1. 安装 [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)（x64）。
-2. 到 [Releases](https://github.com/3247017691/NetScopeRepair/releases/latest) 下载 `NetScopeRepair-v1.1.0-win-x64.zip` 并解压到任意目录。
-3. 双击 `NetScope.Desktop.exe`。需要管理员的动作（接口度量 / TUN 三字段 / WinHTTP）请**以管理员身份启动**。
+**前置条件**：安装 [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)（Windows x64）。
+
+任选以下一种方式下载软件包：
+
+- **浏览器下载**：前往 [Releases 最新版](https://github.com/3247017691/NetScopeRepair/releases/latest) 页面，或直接下载 [`NetScopeRepair-v1.1.1-win-x64.zip`](https://github.com/3247017691/NetScopeRepair/releases/download/v1.1.1/NetScopeRepair-v1.1.1-win-x64.zip)（校验文件：[`NetScopeRepair-v1.1.1-win-x64.zip.sha256`](https://github.com/3247017691/NetScopeRepair/releases/download/v1.1.1/NetScopeRepair-v1.1.1-win-x64.zip.sha256)）。
+- **GitHub CLI（`gh`）下载**：
+  ```bash
+  gh release download --repo 3247017691/NetScopeRepair --pattern "NetScopeRepair-*.zip*"
+  ```
+- **PowerShell 一键下载并解压**：
+  ```powershell
+  $zip = "NetScopeRepair-v1.1.1-win-x64.zip"
+  Invoke-WebRequest "https://github.com/3247017691/NetScopeRepair/releases/download/v1.1.1/$zip" -OutFile $zip
+  Expand-Archive $zip -DestinationPath .\NetScopeRepair -Force
+  ```
+
+可选校验 SHA-256（与 `.sha256` 文件比对）：
+
+```powershell
+Get-FileHash .\NetScopeRepair-v1.1.1-win-x64.zip -Algorithm SHA256
+```
+
+解压到任意目录后双击 `NetScope.Desktop.exe` 即可运行。需要管理员的动作（接口度量 / TUN 三字段 / WinHTTP）请**以管理员身份启动**。
 
 默认自动开始**本机只读快照**，不发起外部探测；关闭窗口隐藏到托盘继续观察，显式「退出」才停止采集。
 
@@ -116,7 +136,7 @@ NetScope Repair 把这些变成 **可读的诊断结论 → 可勾选的修复�
 
 ```bash
 dotnet run --project src/NetScope.Desktop      # 桌面
-dotnet test NetScopeRepair.slnx                # 8 个测试工程，992 项测试
+dotnet test NetScopeRepair.slnx                # 8 个测试工程，1026 项测试
 ```
 
 ### CLI

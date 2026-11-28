@@ -23,12 +23,13 @@ public sealed class QuickRepairService
         IMaintenanceExecutor? executor = null,
         MaintenanceJournalStore? journal = null,
         IPostCheckProbe? postCheck = null,
-        IRepairEventSink? sink = null)
+        IRepairEventSink? sink = null,
+        Func<string?>? proxyTestEndpoint = null)
     {
-        _probe = probe ?? new WindowsMaintenanceProbe();
+        _probe = probe ?? new WindowsMaintenanceProbe(proxyTestEndpoint: proxyTestEndpoint);
         _executor = executor ?? new WindowsMaintenanceExecutor();
         _journal = journal ?? new MaintenanceJournalStore();
-        _postCheck = postCheck ?? new WindowsPostCheckProbe(_probe);
+        _postCheck = postCheck ?? new WindowsPostCheckProbe(_probe, proxyTestEndpoint);
         _sink = sink;
     }
 
@@ -98,7 +99,11 @@ public sealed class QuickRepairService
 
             progress?.Report(new RepairProgress(RepairStepKind.ActionStart, action.Title,
                 action.Id, action.Title, step, total, Detail: action.Detail));
-            var result = await _executor.ApplyAsync(action, cancellationToken).ConfigureAwait(false);
+            // Offload: synchronous executor branches (registry/env writes) must never run on a
+            // caller's UI thread; after this first yielding await every continuation below (journal
+            // included) stays on the thread pool thanks to ConfigureAwait(false).
+            var result = await Task.Run(() => _executor.ApplyAsync(action, cancellationToken), cancellationToken)
+                .ConfigureAwait(false);
             results.Add(result);
             progress?.Report(new RepairProgress(RepairStepKind.ActionResult, action.Title,
                 action.Id, action.Title, step, total, result.Applied,
@@ -169,7 +174,8 @@ public sealed class QuickRepairService
                     {
                         progress?.Report(new RepairProgress(RepairStepKind.Phase,
                             "度量未生效（A/B）：自动还原 TUN 度量…", Step: step, TotalSteps: total));
-                        var (ok, message) = await _executor.RestoreAsync(entry, cancellationToken).ConfigureAwait(false);
+                        var (ok, message) = await Task.Run(() => _executor.RestoreAsync(entry, cancellationToken), cancellationToken)
+                            .ConfigureAwait(false);
                         if (ok)
                         {
                             _journal.Remove(entry.Key);
@@ -278,6 +284,7 @@ public sealed class QuickRepairService
 
         var restored = 0;
         var failed = 0;
+        var restoredEnv = false;
         var total = document.Entries.Count;
         var step = 0;
         var messages = new List<string>
@@ -300,8 +307,10 @@ public sealed class QuickRepairService
             }
             progress?.Report(new RepairProgress(RepairStepKind.ActionStart, "还原 " + label,
                 Step: step, TotalSteps: total));
-            var (ok, message) = await _executor.RestoreAsync(entry, cancellationToken).ConfigureAwait(false);
+            var (ok, message) = await Task.Run(() => _executor.RestoreAsync(entry, cancellationToken), cancellationToken)
+                .ConfigureAwait(false);
             if (ok) restored++; else failed++;
+            if (ok && entry.Kind is "ClearProxyEnv" or "AlignProxyEnv") restoredEnv = true;
             messages.Add((ok ? "✔ " : "X ") + message);
             progress?.Report(new RepairProgress(RepairStepKind.ActionResult, message,
                 Step: step, TotalSteps: total, Applied: ok, Detail: ok ? null : message));
@@ -311,6 +320,13 @@ public sealed class QuickRepairService
         {
             _journal.Clear();
             messages.Add("✔ 回滚完成，备份文件已清除。");
+        }
+        // Registry-direct env restores do not broadcast per write; notify once for the whole batch.
+        if (!dryRun && restoredEnv)
+        {
+            progress?.Report(new RepairProgress(RepairStepKind.Phase,
+                "广播环境变量变更，通知已打开的程序…", Step: step, TotalSteps: total));
+            await _executor.BroadcastEnvironmentAsync(cancellationToken).ConfigureAwait(false);
         }
         progress?.Report(new RepairProgress(RepairStepKind.Done,
             dryRun ? "预览完成：未修改任何设置。" : $"回滚完成：还原 {restored} 项 / 失败 {failed} 项。",
@@ -440,6 +456,7 @@ public sealed class QuickRepairService
             "RemoveGhostDevice" => "Device|" + extra,
             _ => string.Join("|", action.Kind, scope, name, extra),
         };
-        return new JournalEntry(key, action.Kind, scope, name, result.Before, result.After, extra, DateTimeOffset.Now);
+        return new JournalEntry(key, action.Kind, scope, name, result.Before, result.After, extra, DateTimeOffset.Now,
+            action.Parameters.TryGetValue("Alias", out var alias) ? alias : null);
     }
 }

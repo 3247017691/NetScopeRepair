@@ -13,17 +13,20 @@ public interface IMaintenanceExecutor
 }
 
 /// <summary>
-/// The only place in this assembly that writes to the machine. Each action is a fixed command;
+/// The only orchestrator of machine writes in this assembly. Each action is a fixed command;
 /// values are passed through quoted literals, never concatenated into an executable string.
+/// Registry writes go through <see cref="IMachineSettingsWriter"/> (no per-write broadcast).
 /// </summary>
 public sealed class WindowsMaintenanceExecutor : IMaintenanceExecutor
 {
-    private const string InternetSettingsPath = @"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
-
     private readonly ICommandRunner _runner;
+    private readonly IMachineSettingsWriter _writer;
 
-    public WindowsMaintenanceExecutor(ICommandRunner? runner = null)
-        => _runner = runner ?? new WindowsCommandRunner();
+    public WindowsMaintenanceExecutor(ICommandRunner? runner = null, IMachineSettingsWriter? writer = null)
+    {
+        _runner = runner ?? new WindowsCommandRunner();
+        _writer = writer ?? new WindowsMachineSettingsWriter();
+    }
 
     public async Task<ActionResult> ApplyAsync(RepairAction action, CancellationToken cancellationToken)
     {
@@ -52,35 +55,30 @@ public sealed class WindowsMaintenanceExecutor : IMaintenanceExecutor
         }
     }
 
-    private static ActionResult SetEnvironmentVariable(RepairAction action)
+    private ActionResult SetEnvironmentVariable(RepairAction action)
     {
         var scope = action.Parameters.TryGetValue("Scope", out var value) && value == "Machine"
             ? EnvironmentVariableTarget.Machine : EnvironmentVariableTarget.User;
         var name = action.Parameters["Name"];
-        var before = Environment.GetEnvironmentVariable(name, scope);
+        var before = _writer.ReadEnvironmentVariable(name, scope);
         var after = action.Parameters.TryGetValue("Value", out var desired) && desired.Length > 0 ? desired : null;
-        Environment.SetEnvironmentVariable(name, after, scope);
+        _writer.WriteEnvironmentVariable(name, after, scope);
         return new ActionResult(action.Id, action.Title, true, before, after, null);
     }
 
-    private static ActionResult DisableSystemProxy(RepairAction action)
+    private ActionResult DisableSystemProxy(RepairAction action)
     {
-        using var key = Registry.CurrentUser.OpenSubKey(InternetSettingsPath, writable: true)
-            ?? throw new IOException("HKCU Internet Settings 不可写");
-        var before = Convert.ToInt32(key.GetValue("ProxyEnable", 0), CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture);
-        key.SetValue("ProxyEnable", 0, RegistryValueKind.DWord);
+        var before = Convert.ToInt32(_writer.ReadInternetSettingsValue("ProxyEnable") ?? "0",
+            CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture);
+        _writer.WriteInternetSettingsValue("ProxyEnable", "0", RegistryValueKind.DWord);
         return new ActionResult(action.Id, action.Title, true, before, "0", null);
     }
 
-    private static ActionResult SetSystemProxyValue(RepairAction action, string name, string desired)
+    private ActionResult SetSystemProxyValue(RepairAction action, string name, string desired)
     {
-        using var key = Registry.CurrentUser.OpenSubKey(InternetSettingsPath, writable: true)
-            ?? throw new IOException("HKCU Internet Settings 不可写");
-        var before = key.GetValue(name, "")?.ToString() ?? "";
-        if (name == "ProxyEnable")
-            key.SetValue(name, int.Parse(desired, CultureInfo.InvariantCulture), RegistryValueKind.DWord);
-        else
-            key.SetValue(name, desired, RegistryValueKind.String);
+        var before = _writer.ReadInternetSettingsValue(name) ?? "";
+        _writer.WriteInternetSettingsValue(name, desired,
+            name == "ProxyEnable" ? RegistryValueKind.DWord : RegistryValueKind.String);
         return new ActionResult(action.Id, action.Title, true, before, desired, null);
     }
 
@@ -187,7 +185,7 @@ public sealed class WindowsMaintenanceExecutor : IMaintenanceExecutor
                 case "AlignProxyEnv":
                 {
                     var scope = entry.Scope == "Machine" ? EnvironmentVariableTarget.Machine : EnvironmentVariableTarget.User;
-                    Environment.SetEnvironmentVariable(entry.Name,
+                    _writer.WriteEnvironmentVariable(entry.Name,
                         string.IsNullOrEmpty(entry.Old) ? null : entry.Old, scope);
                     return (true, "已还原 " + entry.Scope + "\\" + entry.Name);
                 }
@@ -195,19 +193,21 @@ public sealed class WindowsMaintenanceExecutor : IMaintenanceExecutor
                 case "EnableSystemProxy":
                 case "SetSystemProxyServer":
                 {
-                    using var key = Registry.CurrentUser.OpenSubKey(InternetSettingsPath, writable: true)
-                        ?? throw new IOException("HKCU Internet Settings 不可写");
                     var name = entry.Kind == "SetSystemProxyServer" ? "ProxyServer" : "ProxyEnable";
                     if (name == "ProxyEnable")
-                        key.SetValue(name, int.TryParse(entry.Old, out var old) ? old : 0, RegistryValueKind.DWord);
+                        _writer.WriteInternetSettingsValue(name,
+                            int.TryParse(entry.Old, out var old) ? old.ToString(CultureInfo.InvariantCulture) : "0",
+                            RegistryValueKind.DWord);
                     else
-                        key.SetValue(name, entry.Old ?? "", RegistryValueKind.String);
+                        _writer.WriteInternetSettingsValue(name, entry.Old ?? "", RegistryValueKind.String);
                     return (true, "已还原 " + name + "=" + entry.Old);
                 }
                 case "RaiseInterfaceMetric":
                 {
                     var parts = (entry.Old ?? "").Split('/');
                     var index = int.Parse(entry.Extra ?? entry.Name, CultureInfo.InvariantCulture);
+                    if (await RejectReusedInterfaceAsync(index, entry.Alias, cancellationToken).ConfigureAwait(false) is { } reused)
+                        return (false, reused);
                     var metric = parts.Length > 0 && int.TryParse(parts[0], out var m) ? m : 0;
                     var auto = parts.Length > 1 ? parts[1] : "Enabled";
                     var script = auto == "Enabled"
@@ -223,6 +223,11 @@ public sealed class WindowsMaintenanceExecutor : IMaintenanceExecutor
                 {
                     var parts = (entry.Old ?? "").Split('/');
                     var index = int.Parse(entry.Extra ?? entry.Name, CultureInfo.InvariantCulture);
+                    // ifIndex is reused by Windows: a stale journal entry must never replay TUN
+                    // settings (especially IgnoreDefaultRoutes) onto a physical/PPPoE adapter.
+                    var identity = await ReadInterfaceIdentityAsync(index, cancellationToken).ConfigureAwait(false);
+                    if (identity is null || !WindowsMaintenanceProbe.IsTun(identity.Value.Alias, identity.Value.Addrs, identity.Value.Desc))
+                        return (false, "if=" + index + " 当前不是 TUN 网卡（不存在或编号已被复用），跳过还原以免误伤物理/拨号网卡");
                     var metric = parts.Length > 0 && int.TryParse(parts[0], out var m) ? m : 0;
                     var auto = parts.Length > 1 ? parts[1] : "Enabled";
                     var ignore = parts.Length > 2 ? parts[2] : "Disabled";
@@ -244,6 +249,8 @@ public sealed class WindowsMaintenanceExecutor : IMaintenanceExecutor
                 case "ResetInterfaceDns":
                 {
                     var index = int.Parse(entry.Extra ?? entry.Name, CultureInfo.InvariantCulture);
+                    if (await RejectReusedInterfaceAsync(index, entry.Alias, cancellationToken).ConfigureAwait(false) is { } reused)
+                        return (false, reused);
                     var servers = (entry.Old ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
                     if (servers.Length == 0) return (true, "无静态 DNS 需要还原");
                     var list = string.Join(",", servers.Select(value => WindowsCommandRunner.PsQuote(value.Trim())));
@@ -275,6 +282,52 @@ public sealed class WindowsMaintenanceExecutor : IMaintenanceExecutor
         {
             return (false, "还原失败：" + exception.Message);
         }
+    }
+
+    /// <summary>
+    /// Reads the current identity of an interface index. null means "cannot verify" (missing
+    /// interface or failed read) — interface-targeted restores then skip instead of guessing.
+    /// </summary>
+    private async Task<(string Alias, string Desc, string[] Addrs)?> ReadInterfaceIdentityAsync(
+        int index, CancellationToken cancellationToken)
+    {
+        var idx = index.ToString(CultureInfo.InvariantCulture);
+        var script = "$ErrorActionPreference='SilentlyContinue';"
+            + "$i=Get-NetIPInterface -InterfaceIndex " + idx + " -AddressFamily IPv4;"
+            + "if(-not $i){'MISSING';exit};"
+            + "$a=@(Get-NetIPAddress -InterfaceIndex " + idx + " -AddressFamily IPv4 | Select-Object -ExpandProperty IPAddress);"
+            + "$d=[string](Get-NetAdapter -ifIndex " + idx + " -ErrorAction SilentlyContinue).InterfaceDescription;"
+            + "[pscustomobject]@{Alias=[string]$i.InterfaceAlias;Desc=$d;Addrs=$a}|ConvertTo-Json -Compress";
+        var result = await _runner.RunPowerShellAsync(script, cancellationToken).ConfigureAwait(false);
+        if (!result.Ok || string.IsNullOrWhiteSpace(result.StandardOutput)
+            || result.StandardOutput.Contains("MISSING", StringComparison.Ordinal))
+            return null;
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(result.StandardOutput);
+            var root = document.RootElement;
+            var alias = root.TryGetProperty("Alias", out var a) ? a.GetString() ?? "" : "";
+            var desc = root.TryGetProperty("Desc", out var d) ? d.GetString() ?? "" : "";
+            var addrs = root.TryGetProperty("Addrs", out var arr) && arr.ValueKind == System.Text.Json.JsonValueKind.Array
+                ? arr.EnumerateArray().Select(item => item.GetString() ?? "").ToArray()
+                : Array.Empty<string>();
+            return (alias, desc, addrs);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Physical-interface restores skip when the index now belongs to a different adapter.</summary>
+    private async Task<string?> RejectReusedInterfaceAsync(int index, string? recordedAlias, CancellationToken cancellationToken)
+    {
+        var identity = await ReadInterfaceIdentityAsync(index, cancellationToken).ConfigureAwait(false);
+        if (identity is null)
+            return "if=" + index + " 当前不存在，跳过还原";
+        if (recordedAlias is { Length: > 0 } && identity.Value.Alias != recordedAlias)
+            return "if=" + index + " 现为 " + identity.Value.Alias + "（记录时是 " + recordedAlias + "），编号已复用，跳过还原";
+        return null;
     }
 
     public async Task BroadcastEnvironmentAsync(CancellationToken cancellationToken)

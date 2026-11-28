@@ -39,7 +39,8 @@ public sealed record InterfaceSnapshot(
     string Dhcp,
     string Connectivity,
     IReadOnlyList<string> Addresses,
-    IReadOnlyList<string> DnsServers);
+    IReadOnlyList<string> DnsServers,
+    string IgnoreDefaultRoutes = "Disabled");
 
 public sealed record GhostDeviceSnapshot(string InstanceId, string Name, string Status);
 
@@ -73,7 +74,8 @@ public sealed record MaintenanceSnapshot(
     IReadOnlyList<string> Notes,
     IReadOnlyList<TunInterfaceSnapshot>? TunInterfaces = null,
     IReadOnlyList<PortOwnerSnapshot>? PortOwners = null,
-    int BestRouteIndex = 0)
+    int BestRouteIndex = 0,
+    double? ProxyLatencyMs = null)
 {
     public bool AnyProxyAlive => WorkingProxyPort is not null;
 }
@@ -123,7 +125,8 @@ public sealed record RepairReport(
     IReadOnlyList<string> Messages,
     PostCheckResult? PostCheck = null);
 
-/// <summary>One recorded before/after pair. Restore replays Old, not a recomputed guess.</summary>
+/// <summary>One recorded before/after pair. Restore replays Old, not a recomputed guess.
+/// Alias (when recorded) guards interface-targeted restores against ifIndex reuse.</summary>
 public sealed record JournalEntry(
     string Key,
     string Kind,
@@ -132,7 +135,8 @@ public sealed record JournalEntry(
     string? Old,
     string? New,
     string? Extra,
-    DateTimeOffset RecordedAt);
+    DateTimeOffset RecordedAt,
+    string? Alias = null);
 
 public sealed class MaintenanceJournalDocument
 {

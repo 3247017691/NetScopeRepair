@@ -9,7 +9,7 @@ public sealed record PathStation(string Label, string ValueText, PathStationStat
 
 public sealed record NetworkPathModel(
     PathStation Local, PathStation Proxy, PathStation Egress, PathStation Internet,
-    string PortReadout, string LatencyReadout)
+    string PortReadout, string LatencyReadout, string LatencyLabel = "出口延迟 ms（未测得）")
 {
     public static NetworkPathModel Unmeasured { get; } = new(
         new PathStation("本机", "本机", PathStationState.Unknown, ""),
@@ -35,13 +35,28 @@ public sealed record NetworkPathModel(
             : new PathStation("出口", "—", PathStationState.Unknown, "未测得");
 
         PathStation internet;
-        if (postCheck is null)
-            internet = new PathStation("互联网", "—", PathStationState.Unknown, "未测得");
-        else
+        if (postCheck is not null)
             internet = postCheck.Observation.PhysicalInternet
                 ? new PathStation("互联网", "可达", PathStationState.Ok, "实测")
                 : new PathStation("互联网", "不可达", PathStationState.Fault, "实测");
+        else if (snapshot.ProxyLatencyMs is not null)
+            // A successful real request through the proxy already proved Internet reachability.
+            internet = new PathStation("互联网", "可达", PathStationState.Ok, "经代理实测");
+        else if (snapshot.Interfaces.Any(item => item.Connectivity == "Internet"))
+            // Same NLA signal the post-check uses for PhysicalInternet; labelled as its source.
+            internet = new PathStation("互联网", "可达", PathStationState.Ok, "系统连接剖面");
+        else
+            internet = new PathStation("互联网", "—", PathStationState.Unknown, "未测得");
 
-        return new NetworkPathModel(local, proxy, egress, internet, proxy.ValueText, "—");
+        // Real request durations only: the post-check re-test wins over the inspection snapshot;
+        // a measured proxy path wins over direct. Nothing measured stays an honest "—".
+        var proxyMs = postCheck?.Observation.ProxyLatencyMs ?? snapshot.ProxyLatencyMs;
+        var (latencyReadout, latencyLabel) = proxyMs is double viaProxy
+            ? (viaProxy.ToString("0"), "经代理延迟 ms（实测）")
+            : postCheck?.Observation.DirectLatencyMs is double direct
+                ? (direct.ToString("0"), "直连延迟 ms（实测）")
+                : ("—", "出口延迟 ms（未测得）");
+
+        return new NetworkPathModel(local, proxy, egress, internet, proxy.ValueText, latencyReadout, latencyLabel);
     }
 }

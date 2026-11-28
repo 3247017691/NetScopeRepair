@@ -1,5 +1,7 @@
 # 统一修复引擎与 AI 接力闭环 实现计划
 
+> 2026-11-17 状态回填：代码任务经 git 与代码核实后勾选；实机验收（Task 10 Step 4）仍需管理员与客户端配合，保留未勾选。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 删除旧 TUN 链路，把桌面 5 脚本的全部修复能力原生并入 NetScope.Maintenance 唯一引擎，修复失败进现有日志管线并一键生成 AI 交接包。
@@ -53,20 +55,22 @@
 
 ### Task 0: 基线 commit（用户确认门禁）
 
+> 2026-11-17 状态回填：已核实完成——基线 commit 已执行（e91d910 `feat(m3): quick repair baseline before unified rewrite`），审查/确认/提交三步均落地。
+
 当前 M3 快速修复全部未提交。删除旧链路前必须先落基线，删错可整体找回。
 
 **Files:** 无代码改动；仅 git。
 
-- [ ] **Step 1: 审查待提交内容**
+- [x] **Step 1: 审查待提交内容**
 
 Run: `git -C "D:/Projects/NetScopeRepair" status --short`
 逐条确认：src/ tests/ docs/ README.md NetScopeRepair.slnx 运行NetScope*.cmd 为 M3 工作；无 .env/密钥/凭据类文件。artifacts/ 与 bin/obj 由 .gitignore 处理，若出现在未跟踪列表则不 add。
 
-- [ ] **Step 2: 请用户确认**
+- [x] **Step 2: 请用户确认**
 
 向用户展示待提交清单摘要，明确问：「是否把当前 M3 现状提交为基线 commit？」**得到明确同意前不执行 Step 3。**
 
-- [ ] **Step 3: 提交基线**
+- [x] **Step 3: 提交基线**
 
 ```bash
 git -C "D:/Projects/NetScopeRepair" add src tests docs README.md NetScopeRepair.slnx 运行NetScope.cmd 运行NetScope只读试用版.cmd
@@ -79,6 +83,8 @@ Expected: commit 成功；status 只剩刻意不提交的项。
 ---
 
 ### Task 1: 删除旧 TUN 链路，套件恢复绿
+
+> 2026-11-17 状态回填：已核实完成（a02765e `refactor!: remove legacy TUN repair chain`；Repair/Broker/WindowsIntegration 的跟踪文件已全部删除，磁盘仅余未跟踪的 bin/obj 残留）。
 
 **Files:**
 - Delete: `src/NetScope.Repair/`（整个目录）、`src/NetScope.Broker/`（整个目录）
@@ -98,7 +104,7 @@ Expected: commit 成功；status 只剩刻意不提交的项。
 - Consumes: 无（纯删除）。
 - Produces: 解决方案少 3 个工程；`AppServices` 不再有 `Repair` 属性；`MainViewModel` 不再有 `Repair` 属性。后续任务不再引用任何 `NetScope.Repair`/`NetScope.Broker`/`IRepairGateway` 类型。
 
-- [ ] **Step 1: 删除工程与文件**
+- [x] **Step 1: 删除工程与文件**
 
 ```bash
 cd "D:/Projects/NetScopeRepair"
@@ -108,36 +114,36 @@ git rm -q src/NetScope.Desktop/Views/RepairView.xaml src/NetScope.Desktop/Views/
 git rm -q tests/Desktop/T16RepairUiTests.cs tests/Desktop/T16CompositionTests.cs tests/Desktop/T16RepairVerificationTests.cs
 ```
 
-- [ ] **Step 2: 改 slnx 与 csproj**
+- [x] **Step 2: 改 slnx 与 csproj**
 
 `NetScopeRepair.slnx`：删除第 5 行（Broker）、第 13 行（Repair）、第 41-43 行（WindowsIntegration Folder 块）。
 `src/NetScope.Application/NetScope.Application.csproj`：删除 `<ProjectReference Include="..\NetScope.Repair\NetScope.Repair.csproj" />`。
 
-- [ ] **Step 3: 改 Composition.cs**
+- [x] **Step 3: 改 Composition.cs**
 
 `AppServices` 构造函数删去 `IRepairGateway? repair = null` 参数与 `Repair = repair ?? new UnavailableRepairGateway();`；删去 `public IRepairGateway Repair { get; }` 属性及其注释。`CreateDefault`（约 85-95 行）删去整个 `IRepairGateway repair = synthetic ? ... : ...;` 块，`new AppServices(...)` 调用去掉末尾 `repair` 实参。删除文件顶部对 Application repair 类型的 using（如有）。
 
-- [ ] **Step 4: 改 MainViewModel.cs 与 App.xaml**
+- [x] **Step 4: 改 MainViewModel.cs 与 App.xaml**
 
 MainViewModel：删 `Repair = new RepairViewModel(services.Repair, services.Clock);`（39 行）、`public RepairViewModel Repair { get; }`（88 行）、Sections 里 `new NavSection("修复", "TUN 深度计划（门禁 Disabled）", Repair, ...)` 整项（57-58 行）。
 App.xaml：删 `{x:Type vm:RepairViewModel}` 的 DataTemplate 块（25-27 行）。
 
-- [ ] **Step 5: 修剪 T16 残留测试**
+- [x] **Step 5: 修剪 T16 残留测试**
 
 `T16BusinessObservationTests.cs`：删除 `A_business_observation_never_calls_the_repair_gateway` 与 `The_synthetic_demo_preview_has_selectable_changed_actions_and_a_no_op_field` 两个测试方法及其专属 using；保留业务观察窗口测试。
 `T16TestSupport.cs`：删除引用 IRepairGateway/RepairGateView 的辅助成员；若整个文件只剩网关辅助则整文件删除（git rm）。
 
-- [ ] **Step 6: 构建并修剩余引用**
+- [x] **Step 6: 构建并修剩余引用**
 
 Run: `dotnet build NetScopeRepair.slnx`
 Expected: 首次可能报剩余引用错误（如 tests/Desktop 其他文件 using NetScope.Repair）。逐个删除/改写报错引用，直到 **0 警告 0 错误**。禁止用 `#if` 或注释屏蔽代码。
 
-- [ ] **Step 7: 全套件测试**
+- [x] **Step 7: 全套件测试**
 
 Run: `dotnet test NetScopeRepair.slnx`
 Expected: 全绿（旧链路测试已随工程删除；剩余测试不依赖旧类型）。
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add -A
@@ -150,6 +156,8 @@ git commit -m "refactor!: remove legacy TUN repair chain (Repair/Broker/gateway)
 ---
 
 ### Task 2: 命令运行抽象 + 体检采集扩展（TUN/端口归属/源地址/config 扫描）
+
+> 2026-11-17 状态回填：已核实完成（9c5b063；ICommandRunner、TunInterfaceSnapshot/PortOwnerSnapshot、IsTun/TunAliasPattern/BestRouteIndex 均在代码中，MaintenanceTests 含对应用例）。
 
 **Files:**
 - Create: `src/NetScope.Maintenance/ICommandRunner.cs`
@@ -168,7 +176,7 @@ git commit -m "refactor!: remove legacy TUN repair chain (Repair/Broker/gateway)
   - `WindowsMaintenanceProbe.TunAliasPattern` 常量（planner 复用）。
   - 测试 fake：`FakeCommandRunner`（本任务 Step 1 定义，后续任务复用）。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 在 `tests/Maintenance/MaintenanceTests.cs` 追加（Snapshot 辅助不变——新字段有默认值）：
 
@@ -210,12 +218,12 @@ public void Machine_facts_parse_tun_fields_and_port_owners()
 注意：`MachineFacts` 与 `InterfaceFact` 当前是 `internal`——本任务改为 `public`（探针内部类型，测试同程序集不可见，需 public 或 InternalsVisibleTo；选 public，与 `GhostDeviceSnapshot` 一致）。`InterfaceFact` 记录改为：
 `public sealed record InterfaceFact(int Index, string Alias, string State, int Metric, string Auto, string Dhcp, string IgnoreDefaultRoutes, int NlMtu);`
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `dotnet test tests/Maintenance --filter "Tun_interfaces_are_identified|Machine_facts_parse_tun"`
 Expected: 编译失败（IsTun/IgnoreDefaultRoutes/Owners 不存在）。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 `ICommandRunner.cs` 新文件：
 
@@ -326,12 +334,12 @@ private static void ReportPinnedClientConfig(List<string> notes)
 
 在 `CaptureAsync` 末尾调用；IOException/UnauthorizedAccessException 时加 note「客户端配置扫描失败：…」，不抛出。
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `dotnet test tests/Maintenance`
 Expected: 全绿（含既有测试——快照新字段有默认值，不破坏）。
 
-- [ ] **Step 5: 全构建 + Commit**
+- [x] **Step 5: 全构建 + Commit**
 
 Run: `dotnet build NetScopeRepair.slnx`（0 警告）
 
@@ -344,6 +352,8 @@ git commit -m "feat(maintenance): collect TUN adapters, port owners, egress sour
 
 ### Task 3: planner 新规则（TUN_PRIORITY / PORT_CONFLICT / MULTIPLE_TUN）
 
+> 2026-11-17 状态回填：已核实完成（0fdf669；MaintenancePlanner 含 TUN_PRIORITY/PORT_CONFLICT/MULTIPLE_TUN 三规则）。
+
 **Files:**
 - Modify: `src/NetScope.Maintenance/MaintenancePlanner.cs`
 - Test: `tests/Maintenance/MaintenanceTests.cs`
@@ -352,7 +362,7 @@ git commit -m "feat(maintenance): collect TUN adapters, port owners, egress sour
 - Consumes: Task 2 的 `TunInterfaceSnapshot`/`PortOwnerSnapshot`/快照新字段。
 - Produces: finding codes `TUN_PRIORITY`、`PORT_CONFLICT`、`MULTIPLE_TUN`；动作 `Kind="FixTunPriority"`，`Id="fix-tun-priority:<ifIndex>"`，`Parameters` 含 `Index`/`PreMetric`/`PreAuto`/`PreIgnore`，`Risk=Elevated`、`RequiresElevation=true`、`SelectedByDefault=true`；`Current` 格式 `"{metric}/{auto}/{ignore}"`，`Desired="1/Disabled/Disabled"`。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```csharp
 private static TunInterfaceSnapshot Tun(int index = 7, int metric = 4225, string auto = "Enabled", string ignore = "Disabled")
@@ -424,12 +434,12 @@ public void Two_proxy_clients_listening_are_named_without_action()
 }
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `dotnet test tests/Maintenance --filter "Tun_with|Two_tuns|Candidate_port|Two_proxy"`
 Expected: FAIL（finding/action 不存在）。
 
-- [ ] **Step 3: 实现 planner**
+- [x] **Step 3: 实现 planner**
 
 在 `MaintenancePlanner.Build` 的「---- 4. Cache refresh ----」之前插入：
 
@@ -492,12 +502,12 @@ if (clientNames.Length > 1)
 }
 ```
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `dotnet test tests/Maintenance`
 Expected: 全绿。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/NetScope.Maintenance/MaintenancePlanner.cs tests/Maintenance
@@ -507,6 +517,8 @@ git commit -m "feat(maintenance): plan TUN priority fix and name port squatters"
 ---
 
 ### Task 4: executor 执行/回滚 FixTunPriority + ARP 刷新 + 真打判定对齐
+
+> 2026-11-17 状态回填：已核实完成（74c9d9f，fd6bbd6 补 netsh ignore 失败时的度量回滚；FixTunPriorityAsync/ARP 刷新/ProxyPortTester 均在代码中）。
 
 **Files:**
 - Create: `src/NetScope.Maintenance/ProxyPortTester.cs`
@@ -520,7 +532,7 @@ git commit -m "feat(maintenance): plan TUN priority fix and name port squatters"
   - executor 支持 `Kind="FixTunPriority"` 的 Apply 与 Restore；journal key `"TunPriority|<index>"`，Old=`"{metric}/{auto}/{ignore}"`，Extra=index。
   - `FakeCommandRunner`（测试辅助，Step 1 定义）：记录脚本/参数，按队列返回 CommandResult。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```csharp
 private sealed class FakeCommandRunner : ICommandRunner
@@ -610,12 +622,12 @@ public async Task Only_200_204_from_gstatic_counts_as_a_working_proxy(System.Net
     => Assert.Equal(expected, await ProxyPortTester.IsWorkingAsync(7890, new StubHandler(code), CancellationToken.None));
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `dotnet test tests/Maintenance --filter "Fix_tun|Restore_tun|Flush_dns_also|Only_200_204"`
 Expected: 编译失败（ProxyPortTester 不存在；FixTunPriority 未知动作）。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 `ProxyPortTester.cs`：
 
@@ -714,12 +726,12 @@ case "FixTunPriority":
 
 `QuickRepairService.ToJournalEntry`：extra switch 加 `"FixTunPriority" => action.Parameters.TryGetValue("Index", out var ti) ? ti : "",`；key switch 加 `"FixTunPriority" => "TunPriority|" + extra,`。
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `dotnet test tests/Maintenance`
 Expected: 全绿。
 
-- [ ] **Step 5: 全构建 + Commit**
+- [x] **Step 5: 全构建 + Commit**
 
 Run: `dotnet build NetScopeRepair.slnx`（0 警告）
 
@@ -731,6 +743,8 @@ git commit -m "feat(maintenance): execute and roll back TUN priority fix; ARP fl
 ---
 
 ### Task 5: 修后自检 PostCheck（A~E 分类 + 重试 + 仅 A/B 自动回滚）
+
+> 2026-11-17 状态回填：已核实完成（40a7d94；PostCheckObservation/PostCheckResult/PostCheckClassifier、WindowsPostCheckProbe、PostCheckTests 均在代码中，QuickRepairService 已集成）。
 
 **Files:**
 - Create: `src/NetScope.Maintenance/PostCheck.cs`、`src/NetScope.Maintenance/WindowsPostCheckProbe.cs`
@@ -747,7 +761,7 @@ git commit -m "feat(maintenance): execute and roll back TUN priority fix; ARP fl
   - `MaintenanceJournalStore.Remove(string key)`；`RepairReport` 末尾追加 `PostCheckResult? PostCheck = null`。
   - `QuickRepairService` 构造函数第 4 个可选参数 `IPostCheckProbe? postCheck = null`（null → `new WindowsPostCheckProbe(_probe)`）。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 `tests/Maintenance/PostCheckTests.cs`：
 
@@ -885,12 +899,12 @@ private static QuickRepairService Service(MaintenanceSnapshot snapshot, FakeExec
         postCheck: new FakePostCheck(GreenObs()));
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `dotnet test tests/Maintenance --filter "PostCheck|postcheck|Cause_c"`
 Expected: 编译失败（PostCheck 类型不存在）。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 `PostCheck.cs`：
 
@@ -1063,12 +1077,12 @@ if (!dryRun && results.Any(result => result.Applied))
 
 3. return 的 `new RepairReport(...)` 末尾加 `postCheck` 实参（用命名实参 `PostCheck: postCheck` 防位置错位）。
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `dotnet test tests/Maintenance`
 Expected: 全绿（含既有测试）。
 
-- [ ] **Step 5: 全构建 + Commit**
+- [x] **Step 5: 全构建 + Commit**
 
 Run: `dotnet build NetScopeRepair.slnx`（0 警告）
 
@@ -1080,6 +1094,8 @@ git commit -m "feat(maintenance): post-repair self-check with A-E causes and A/B
 ---
 
 ### Task 6: 失败事件进现有日志管线（三类 + 应用批次）
+
+> 2026-11-17 状态回填：已核实完成（1abfeb9，94dbb73/51555ad 补修；RepairEvent/IRepairEventSink、RepairSessionEvents、NdjsonRepairEventSink、SessionRepairEventSink、RepairEventTests 均在代码中）。
 
 **Files:**
 - Create: `src/NetScope.Maintenance/RepairEvent.cs`、`src/NetScope.Storage/RepairSessionEvents.cs`、`src/NetScope.Storage/NdjsonRepairEventSink.cs`、`src/NetScope.Desktop/Services/SessionRepairEventSink.cs`
@@ -1096,7 +1112,7 @@ git commit -m "feat(maintenance): post-repair self-check with A-E causes and A/B
   - `NdjsonRepairEventSink(string path)`；`SessionRepairEventSink(ObservationSession session, IClock clock)`。
   - `ObservationSession.AppendRepairEventsAsync(IReadOnlyList<EventEnvelope> events, CancellationToken)` → `Task<int>`。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 `tests/Maintenance/RepairEventTests.cs`：
 
@@ -1293,12 +1309,12 @@ public sealed class RepairSessionEventsTests
 }
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `dotnet test tests/Maintenance --filter "RepairEventTests"` 与 `dotnet test tests/Export --filter "RepairSessionEvents"`
 Expected: 编译失败（类型不存在）。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 `RepairEvent.cs`（Maintenance）：
 
@@ -1527,12 +1543,12 @@ private static QuickRepairService MaintenanceService() => new(sink: new NetScope
         "NetScopeRepair", "maintenance", "repair-events.ndjson")));
 ```
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `dotnet test tests/Maintenance` 与 `dotnet test tests/Export`
 Expected: 全绿。
 
-- [ ] **Step 5: 全构建 + Commit**
+- [x] **Step 5: 全构建 + Commit**
 
 Run: `dotnet build NetScopeRepair.slnx`（0 警告）
 
@@ -1544,6 +1560,8 @@ git commit -m "feat(maintenance): repair outcomes flow into the existing event l
 ---
 
 ### Task 7: AI 交接包导出器（HandoffExporter + HandoffPrompt）
+
+> 2026-11-17 状态回填：已核实完成（db2f499；HandoffExporter/HandoffPrompt 与 tests/Export/HandoffExporterTests.cs 均在代码中）。
 
 **Files:**
 - Create: `src/NetScope.Storage/Export/HandoffExporter.cs`
@@ -1557,7 +1575,7 @@ git commit -m "feat(maintenance): repair outcomes flow into the existing event l
   - `public static class HandoffPrompt { public static string Build(string packagePath); }`
   - 包结构：`case/case.json`、`context/context.json`、`developer/guide.md`、`manifest.json`；文件名 `handoff-<yyyyMMdd-HHmmss>-<batch前8位>.zip`。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 ```csharp
 using System.IO.Compression;
@@ -1657,12 +1675,12 @@ public sealed class HandoffExporterTests : IDisposable
 }
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `dotnet test tests/Export --filter "HandoffExporter"`
 Expected: 编译失败（HandoffExporter 不存在）。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 `HandoffExporter.cs`：
 
@@ -1823,12 +1841,12 @@ public static class HandoffPrompt
 }
 ```
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `dotnet test tests/Export`
 Expected: 全绿。
 
-- [ ] **Step 5: 全构建 + Commit**
+- [x] **Step 5: 全构建 + Commit**
 
 Run: `dotnet build NetScopeRepair.slnx`（0 警告）
 
@@ -1840,6 +1858,8 @@ git commit -m "feat(export): AI handoff package with redacted case and developer
 ---
 
 ### Task 8: CLI handoff 命令 + 桌面「交给 AI」「还是没好」
+
+> 2026-11-17 状态回填：已核实完成（2ba9ef3；CLI status/repair/proxy/handoff 均在 Program.cs，QuickRepairViewModel 含 HandoffCommand/MarkUnresolvedAsync，QuickRepairIntegrationTests 在 tests/Desktop）。
 
 **Files:**
 - Modify: `src/NetScope.Cli/Program.cs`（dispatch + RunHandoffAsync + Usage）
@@ -1853,7 +1873,7 @@ git commit -m "feat(export): AI handoff package with redacted case and developer
   - `QuickRepairViewModel` 构造函数扩展为 `(QuickRepairService? service = null, HandoffExporter? exporter = null, Func<string>? sessionPath = null, Action<string>? copyToClipboard = null)`；新命令 `HandoffCommand`、`MarkUnresolvedCommand`。
   - `ActionRow` 增加 `public string Kind { get; }`（Task 9 预选用）。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 `tests/Desktop/QuickRepairIntegrationTests.cs`（Desktop 测试工程若缺 Maintenance/Storage 引用则在 csproj 补齐）：
 
@@ -1920,12 +1940,12 @@ public sealed class QuickRepairIntegrationTests : IDisposable
 
 注意：`vm.StatusMessage` 来自 ViewModelBase（现有公共属性）；`HandoffCommand.Execute` 的异步完成用轮询等待替代固定 Delay 更稳：执行后 `for (var i = 0; i < 50 && copied is null; i++) await Task.Delay(100);`。实现测试时用轮询。
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `dotnet test tests/Desktop --filter "QuickRepairIntegration"`
 Expected: 编译失败（HandoffCommand 不存在）。
 
-- [ ] **Step 3: 实现 CLI**
+- [x] **Step 3: 实现 CLI**
 
 `Program.cs`：
 1. dispatch switch 加 `"handoff" => await RunHandoffAsync(rest).ConfigureAwait(false),`
@@ -1956,7 +1976,7 @@ private static string? OptionValue(string[] args, string name)
 }
 ```
 
-- [ ] **Step 4: 实现桌面**
+- [x] **Step 4: 实现桌面**
 
 `QuickRepairViewModel.cs`：
 1. 字段 `private readonly HandoffExporter? _exporter; private readonly Func<string>? _sessionPath; private readonly Action<string>? _copyToClipboard;`
@@ -2020,12 +2040,12 @@ QuickRepair = new QuickRepairViewModel(
 
 样式与同排按钮一致（沿用现有 Style/间距）。
 
-- [ ] **Step 5: 跑测试确认通过**
+- [x] **Step 5: 跑测试确认通过**
 
 Run: `dotnet test tests/Desktop --filter "QuickRepairIntegration"` 然后 `dotnet test tests/Maintenance`
 Expected: 全绿。
 
-- [ ] **Step 6: 全构建 + Commit**
+- [x] **Step 6: 全构建 + Commit**
 
 Run: `dotnet build NetScopeRepair.slnx`（0 警告）
 
@@ -2037,6 +2057,8 @@ git commit -m "feat: one-click AI handoff from CLI and repair page; user-unresol
 ---
 
 ### Task 9: 深度融合（修复主页 / 诊断联动 / 首页入口）
+
+> 2026-11-17 状态回填：已核实完成（be22b1f，1838387 补重入守卫/GoRepair CanExecute；DiagnosisRepairMap 含 DX-001 预选映射，修复为一等公民页面）。
 
 **Files:**
 - Create: `src/NetScope.Desktop/ViewModels/DiagnosisRepairMap.cs`
@@ -2052,7 +2074,7 @@ git commit -m "feat: one-click AI handoff from CLI and repair page; user-unresol
   - `HomeViewModel.RepairHintText`（string 属性）、`OpenRepairCommand`；构造函数加 `Func<Task>? openRepair = null`。
   - 导航：唯一「修复」页（标题从「快速修复」改为「修复」，副标题「本机真实体检 · TUN/残留/代理 · 可回滚」）。
 
-- [ ] **Step 1: 写失败测试**
+- [x] **Step 1: 写失败测试**
 
 追加到 `QuickRepairIntegrationTests.cs`：
 
@@ -2108,12 +2130,12 @@ private sealed class GreenPostCheck : IPostCheckProbe
 }
 ```
 
-- [ ] **Step 2: 跑测试确认失败**
+- [x] **Step 2: 跑测试确认失败**
 
 Run: `dotnet test tests/Desktop --filter "Diagnosis_map|Preselect_for"`
 Expected: 编译失败。
 
-- [ ] **Step 3: 实现**
+- [x] **Step 3: 实现**
 
 `DiagnosisRepairMap.cs`：
 
@@ -2233,12 +2255,12 @@ QuickRepair.PropertyChanged += (_, e) =>
 <TextBlock Text="{Binding RepairHintText}" />
 ```
 
-- [ ] **Step 4: 跑测试确认通过**
+- [x] **Step 4: 跑测试确认通过**
 
 Run: `dotnet test tests/Desktop`
 Expected: 全绿。
 
-- [ ] **Step 5: 全构建 + Commit**
+- [x] **Step 5: 全构建 + Commit**
 
 Run: `dotnet build NetScopeRepair.slnx`（0 警告）
 
@@ -2251,6 +2273,8 @@ git commit -m "feat(desktop): repair as first-class page with diagnosis linkage 
 
 ### Task 10: README 重写 + 发布 + 实机验收
 
+> 2026-11-17 状态回填：Step 1/2/3/5 已核实完成（28e926d 重写 README 并指向 M4 发布物；artifacts/M4-UnifiedRepair 含发布产物、9 页离屏截图与 smoke.json，smoke persisted=true）。Step 4 实机验收保留未勾选。
+
 **Files:**
 - Modify: `README.md`
 - 发布: `artifacts/M4-UnifiedRepair/`
@@ -2259,11 +2283,13 @@ git commit -m "feat(desktop): repair as first-class page with diagnosis linkage 
 - Consumes: 全部前序任务。
 - Produces: 与代码一致的 README；可双击的发布版；实机验收记录。
 
-- [ ] **Step 1: 重写 README**
+- [x] **Step 1: 重写 README**
 
 更新「当前状态」：统一修复引擎（旧 TUN 链路已删除，G3 历史报告保留链接）；能力清单 = 死代理/端口对齐/旧出口/幽灵网卡/静态 DNS/代理开关 + TUN 三字段 + 端口归属点名 + 修后自检 A~E + 失败事件进日志 + AI 交接包。「使用」：CLI 加 `netscope handoff`；页面列表 10→9（修复页唯一）。「边界」：TUN 只动 TUN 网卡、ActiveStore 重启重置、不自动 UAC、零脚本依赖。「后续」：内置 AI 助手为下一里程碑。测试数字以实际 `dotnet test` 输出为准。
 
-- [ ] **Step 2: 全套件 + 发布**
+> 2026-11-17 状态回填：README 重写已随 28e926d 完成，本步勾选。本步提到的「内置 AI 助手」属下一里程碑（AGENTS.md「后续」已注明），不在本计划范围，延后实施；当前 AI 介入仍走「交接包 + 剪贴板提示词」的外部助手闭环。
+
+- [x] **Step 2: 全套件 + 发布**
 
 ```bash
 dotnet build NetScopeRepair.slnx
@@ -2274,7 +2300,7 @@ dotnet publish src/NetScope.Cli -c Release -o artifacts/M4-UnifiedRepair/cli
 
 Expected: 0 警告；测试全绿；发布产物生成。
 
-- [ ] **Step 3: 离屏自检**
+- [x] **Step 3: 离屏自检**
 
 ```bash
 artifacts/M4-UnifiedRepair/NetScope.Desktop.exe --render-screens artifacts/M4-UnifiedRepair/screens
@@ -2286,11 +2312,13 @@ Expected: 9 页 PNG 渲染成功；smoke 真实只读采集成功；status 输�
 
 - [ ] **Step 4: 实机验收（需用户配合，逐条确认）**
 
+> 2026-11-17 状态回填：以下三条实机验收均未关闭，需管理员与客户端配合，保留未勾选。
+
 1. 开客户端 TUN → app「修复」页体检 → 出现 TUN_PRIORITY → 执行（管理员）→ 自检通过；`netscope repair --restore` 还原三字段。
 2. 制造一次真实失败（如关客户端后执行开代理）→ 事件进日志 → 「交给 AI」生成交接包 + 剪贴板 prompt → 粘贴给 Qoder → AI 按 guide 加新能力 → 闭环走通。
 3. 非管理员启动 → TUN/度量动作如实跳过不假装成功。
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add README.md

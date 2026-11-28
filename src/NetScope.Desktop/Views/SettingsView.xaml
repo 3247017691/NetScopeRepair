@@ -112,6 +112,22 @@
                     </Grid>
                 </Border>
 
+                <!-- Setting Row 4b: 代理测试端点（修复页体检/自检用） -->
+                <Border BorderBrush="{StaticResource LineSubtle}" BorderThickness="0,0,0,1" Padding="0,14">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="320" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,24,0">
+                            <TextBlock Text="代理测试端点" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Ink}" />
+                            <TextBlock Text="{Binding ProxyTestCaption}"
+                                       Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <TextBox Grid.Column="1" Text="{Binding ProxyTestEndpoint, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
+
                 <!-- Setting Row 5: 地址族 -->
                 <Border BorderBrush="{StaticResource LineSubtle}" BorderThickness="0,0,0,1" Padding="0,14">
                     <Grid>

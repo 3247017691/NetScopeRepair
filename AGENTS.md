@@ -6,7 +6,7 @@
 Windows 代理网络的**诊断与受控修复**工具。始终作为 Nice加速、Apex、mihomo/Clash 等客户端的
 伴随工具存在：不承载流量、不内置代理内核或 TUN 驱动、不替代现有客户端。
 
-## 当前状态（2026-11-16 更新）
+## 当前状态（2026-11-17 更新）
 
 **统一修复引擎已落地：诊断 → 体检 → 受控修复 → 修后自检 → 失败进日志 → 一键交给 AI。**
 旧的 TUN 三字段深度修复链路（NetScope.Repair / NetScope.Broker / 8 层 fail-closed 闸门）已整体删除，
@@ -16,9 +16,31 @@ Windows 代理网络的**诊断与受控修复**工具。始终作为 Nice加速
 桌面已完成「信号仪」重构：修复是一等公民（打开即修复），双层左栏 + 网络路径仪器主角，
 IBM Plex Sans/Mono 内嵌字体，白底信号青绿（#0E7C66）调色板；动效克制并跟随系统「显示动画」开关。
 
+2026-11-17 修复与增强（并发卡顿根治 + 仪器点亮）：
+
+- **UI 卡顿根治**：环境变量/系统代理写入改为注册表直写（`IMachineSettingsWriter` seam，忠实复刻 .NET 的
+  REG_EXPAND_SZ/删除/展开语义），不再触发 .NET `SetEnvironmentVariable` 的逐次同步 `WM_SETTINGCHANGE`
+  全系统广播（flags=0、每个慢窗口等满 1 秒，曾在 UI 线程冻结几十秒）；广播收敛为批次末单次
+  （回滚路径同样）。executor 调用经 `Task.Run` 离屏，桌面与 CLI 的续延（含 journal 写）都不在 UI 线程。
+- **单实例保护**：命名 Mutex + EventWaitHandle，第二次启动信号首实例显示窗口后退出；
+  无头模式（`--render-screens`/`--smoke-test`）豁免。持锁进程崩溃后 Mutex 废弃可安全接管。
+- **journal 原子写 + 跨进程互斥**：临时文件+替换提交；按路径派生命名 Mutex 串行化桌面与 CLI 的
+  read-modify-write（`ReleaseMutex` 先于 Dispose——所有权按线程计，只关句柄会永久持锁）。
+- **仪器延迟读数点亮**：体检/自检本就在发真实 HTTP，现在记录耗时——`MaintenanceSnapshot.ProxyLatencyMs`、
+  `PostCheckObservation.ProxyLatencyMs/DirectLatencyMs`；仪器经代理优先、其次直连，未测得保持「—」。
+  体检后只要有存活代理端口即显示实测延迟，不再只有修后才亮。
+- **代理测试端点可配置**：默认改国内可达的 `http://www.baidu.com/`（旧 gstatic generate_204 在 CN 不可达，
+  每端口白等 8 秒、自检重复 3 轮）；设置页「代理测试端点」可自定义 http(s) URL，留空用默认。
+- **回滚身份闸门**：接口编号会被 Windows 复用（真实事故：日志里的 TUN if=39 后来变成 PPPoE 宽带网卡）。
+  回滚接口类改动前先读当前接口身份：TUN 条目必须仍是 TUN（`IsTun`），物理接口条目按记录的 Alias 核对
+  （新 journal 条目带 Alias）；身份不符或读不到 → 如实跳过，绝不把 IgnoreDefaultRoutes 等 TUN 设置 replay 到拨号/物理网卡。
+- **仪器互联网站点体检即点亮**：经代理的真实请求成功（ProxyLatencyMs）→「可达·经代理实测」；
+  否则系统连接剖面有 Internet →「可达·系统连接剖面」（与修后自检 PhysicalInternet 同源）；都无证据才保持「未测得」。
+
 能力清单（与代码一致）：
 
-- **本机真实体检**：网卡 / 默认路由 / 连通性 / DNS / 代理分层配置 / 端口存活 / 幽灵网卡 / TUN 三字段 / 端口归属
+- **本机真实体检**：网卡 / 默认路由 / 连通性 / DNS / 代理分层配置 / 端口存活 / 幽灵网卡 / TUN 三字段 / 端口归属 /
+  非 TUN 网卡 IgnoreDefaultRoutes=Enabled（NON_TUN_IGNORE_ROUTES，只报告并给出管理员手动恢复命令）
 - **死代理清理**：配置指向没有监听的端口时，清掉或对齐环境变量、关闭指向死端口的系统代理、重置/对齐 WinHTTP
 - **端口对齐**：开代理时把系统代理与环境变量对齐到**实测可用**的监听端口，不猜端口
 - **旧出口自愈**：把「无 Internet 却仍持有默认路由」的旧物理接口度量调高；不禁用网卡、不删路由、不动唯一出口
@@ -36,7 +58,7 @@ IBM Plex Sans/Mono 内嵌字体，白底信号青绿（#0E7C66）调色板；动
 
 ```text
 dotnet build NetScopeRepair.slnx  ->  0 警告 0 错误
-8 个测试工程                      ->  992 通过 / 0 失败 / 0 跳过
+8 个测试工程                      ->  1026 通过 / 0 失败 / 0 跳过
 dotnet publish -c Release         ->  artifacts/M4-UnifiedRepair/（可直接双击）
 ```
 
@@ -77,6 +99,43 @@ TUN 三字段修复、修后自检与 AI 交接闭环的实机验收正在与用
 - [T01 最小工程与核心契约](docs/reports/T01-report.md)
 - [T00 环境核对](docs/reports/T00-environment-report.md)
 
+## 开发命令与约定
+
+环境：.NET 10 SDK（`global.json` 钉住 10.0.100，rollForward=latestFeature）；全部工程 `net10.0-windows`，
+仅 Windows 可构建运行。Desktop 为 WPF + WinForms（托盘），内嵌 IBM Plex 字体资源。无 CI，本地构建 + 测试即门禁。
+
+```text
+dotnet build NetScopeRepair.slnx                 # 要求 0 警告 0 错误
+dotnet test NetScopeRepair.slnx                  # xunit，8 个测试工程，要求全绿
+dotnet test tests/Maintenance --filter "FullyQualifiedName~PostCheck"   # 聚焦单测示例
+dotnet publish src/NetScope.Desktop -c Release -o artifacts/M4-UnifiedRepair --no-self-contained
+dotnet publish src/NetScope.Cli -c Release -o artifacts/M4-UnifiedRepair/cli   # 程序集名 netscope
+```
+
+约定（`Directory.Build.props` 全局生效）：`Nullable=enable` 且 nullable 警告视为错误；LangVersion=latest；
+ImplicitUsings。测试用 fake probe/executor/runner，不碰真机；实机验证走 CLI `status / repair --apply --yes / repair --restore`。
+
+**新增/修正修复能力的四步**（权威指南在 `src/NetScope.Storage/Export/HandoffExporter.cs` 的 `HandoffGuide.Text`，
+随 AI 交接包分发；改修复能力时先读它）：
+
+1. `src/NetScope.Maintenance/MaintenancePlanner.cs` —— 纯逻辑：快照进，finding + typed action 出，无 I/O
+2. `src/NetScope.Maintenance/WindowsMaintenanceExecutor.cs` —— 唯一写系统的类：ApplyAsync/RestoreAsync 加 Kind 分支，
+   固定命令、字符串经 `WindowsCommandRunner.PsQuote`，绝不拼接外部脚本
+3. `QuickRepairService.ToJournalEntry` —— journal key/extra 映射，保证 `repair --restore` 精确还原
+4. `tests/Maintenance/` —— planner 纯逻辑 + executor FakeCommandRunner + journal 往返三类测试
+
+硬约束：零外部脚本（全 C#，不带 .ps1）；复用 `repair_event` 契约，不改 `contracts/` schema；
+只有 status=ok 算成功；不自动 UAC；TUN 动作只动 TUN 网卡；所有写入必须可回滚。
+
+已知坑：
+
+- `src/NetScope.Repair`、`src/NetScope.Broker`、`tests/WindowsIntegration` 只剩 bin/obj 残留目录，
+  **不在解决方案里**，是已删除旧链路的构建垃圾——不要引用、不要恢复、不要往里加代码。
+- `artifacts/` 是发布输出，不手改；改完代码重新 publish。桌面离屏渲染/冒烟：
+  `NetScope.Desktop.exe --render-screens <dir>` / `--smoke-test <file.json>`（不开窗口，适合无头验证 UI）。
+- 入口脚本与部分文件名是中文（`运行NetScope.cmd`），cmd 脚本内已 `chcp 65001`；Git Bash 下注意 UTF-8。
+- 诊断规则（DX-*）不产出动作；诊断→修复的预选只是 UI 映射（`DiagnosisRepairMap`），别把动作塞进规则。
+
 ## 使用
 
 ### 桌面
@@ -97,6 +156,7 @@ dotnet run --project src/NetScope.Desktop
 
 **「修复」页是唯一的真实执行入口**，四阶段引导单页：体检 → 看清问题 → 执行 → 自检。
 页面主角是网络路径仪器（本机 → 代理端口 → 出口 → 互联网 的实测信号迹线；未测得保持灰色「未测得」，绝不冒充健康）。
+延迟读数来自体检/自检的真实请求耗时（经代理优先、其次直连），体检后有存活代理端口即点亮；未测得保持「—」。
 点「体检本机（只读）」读取真实状态 → 在问题↔修复配对列表勾选动作 → 点「执行所选动作」→ 再点一次确认才写入；
 执行后自动进入自检阶段展示修后实测结果。同页安静工具条还有「开代理」「关代理」「回滚全部改动」「交给 AI」「还是没好」与「高风险模式」。
 诊断页的「去修复」会跳到本页并按诊断规则预选动作（如 DX-001 预选死代理清理）。
@@ -185,7 +245,10 @@ docs/reports/                  任务与门禁报告
 - **合成的就标合成。** 演示数据在顶部横幅、时间线与诊断页都明确标为 mock，不冒充本机观测。
 - **导出先预览、默认最小化。** 本地 ZIP 用包内稳定别名替换用户/设备/路径/内网地址，salt 不随包输出；D3 不采集也不导出。AI 交接包同样先脱敏。
 - **仪器只画实测信号。** 网络路径四站点着色来自真实快照与修后自检；未测得站点保持灰色「未测得」，
-  故障平线只在代理实测故障时出现。视觉：白底信号仪，IBM Plex Sans/Mono（内嵌 OFL），单一信号青绿 #0E7C66，状态色纯功能。
+  故障平线只在代理实测故障时出现。延迟读数是真实请求耗时（经代理优先、其次直连），未测得保持「—」。
+  视觉：白底信号仪，IBM Plex Sans/Mono（内嵌 OFL），单一信号青绿 #0E7C66，状态色纯功能。
+- **写入不阻塞 UI，广播只一次。** 环境变量/代理注册表直写不逐次广播；批次末单次 `WM_SETTINGCHANGE`
+  （带 SMTO_ABORTIFHUNG）。executor 工作一律离屏；journal 原子提交且跨进程互斥。
 
 ## 边界
 
@@ -197,6 +260,8 @@ docs/reports/                  任务与门禁报告
 - 修复确实会写用户级代理环境变量、HKCU 系统代理开关、TUN 三字段与（高风险模式下）幽灵设备/静态 DNS —— 这正是它要解决的问题；每次改动都进 journal，`repair --restore` 可回到第一次执行前。
 - 端口冲突只点名不杀进程；多 TUN 只报告建议，不替用户关客户端。
 - 手动启动，显式退出即停止记录；不上传日志，AI 交接包只生成本地文件，是否交给 AI 由用户决定。
+- **桌面单实例**：同一会话只允许一个具备修复能力的桌面进程，第二次启动会唤起首实例窗口后退出；
+  桌面与 CLI 仍可先后运行，journal 的跨进程 Mutex 保证备份串行合并、原子提交。
 
 ## 后续
 
@@ -204,4 +269,12 @@ docs/reports/                  任务与门禁报告
   后续计划在软件内直接接入 AI 诊断与修复建议。
 - TUN 三字段修复与 AI 交接闭环的实机验收（管理员执行、真实失败案例、非管理员跳过）正在与用户配合推进。
 - 案例回放：已支持本地不可信包的固定规则只读重放；真实断网 VM 实验（QA-015）仍待授权。
+- **明确延后**：交接包真·分步进度（`HandoffExporter` 的 `IProgress` 钩子，本期仅 UI 层 busy+计时+>8s 安抚）；
+  时间线/诊断页的按案例导出按钮；原设计 T17/T18。
+- **G3 复核遗留、在现行动码中仍开放**（旧链路缺陷 F01–F05/F14–F18/G03 已随删除作废）：
+  G01 持续外部观察调度（观察循环目前只有本地采样）、G02 配额/恢复产品化（`QuotaManager`/`SessionRecovery`
+  桌面未接会话）、G04 四类业务结果录入闭环（`RecordBusinessRound` 无生产调用）、
+  F06 UI 部分（`ProbeComparisonExplainer` 仍按旧两族判定，未消费三族字段）、
+  F08/F10/F11/F12（P1）/F13/F19/F20（探测供数、后窗缺样、回放终态、配额覆盖失败汇总、类型错误拒绝、
+  失败计数残留、悬空引用）。详见 [G3 报告](docs/reports/G3-final-review.md) 与施工单 §7。
 - 历史能力与限制见 [G3 复核报告（历史存档）](docs/reports/G3-final-review.md) 与各 T*-report；M0/M1 历史见 [G1-R1 报告](docs/reports/G1-R1-M1-review.md)、[G0-R1 报告](docs/reports/G0-R1-M0-review.md)。

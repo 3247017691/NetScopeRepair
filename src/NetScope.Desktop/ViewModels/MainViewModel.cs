@@ -37,7 +37,9 @@ public sealed class MainViewModel : ViewModelBase
         _settings = services.Settings;
 
         QuickRepair = new QuickRepairViewModel(
-            new QuickRepairService(sink: new SessionRepairEventSink(services.Session, services.Clock)),
+            new QuickRepairService(
+                sink: new SessionRepairEventSink(services.Session, services.Clock),
+                proxyTestEndpoint: () => string.IsNullOrWhiteSpace(_settings.ProxyTestEndpoint) ? null : _settings.ProxyTestEndpoint),
             sessionPath: () => services.Session.SessionPath,
             copyToClipboard: System.Windows.Clipboard.SetText,
             dispatcher: _dispatcher);

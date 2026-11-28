@@ -34,8 +34,14 @@ public partial class NetworkPathInstrument : UserControl
     {
         if (model is null) return;
         var previousPort = PortReadout.Text;
+        var previousLatency = LatencyReadout.Text;
         PortReadout.Text = model.PortReadout;
         PortReadout.Foreground = StateTextBrush(model.Proxy.State);
+        LatencyReadout.Text = model.LatencyReadout;
+        LatencyReadout.Foreground = model.LatencyReadout == "—"
+            ? (Brush)FindResource("SubtleText")
+            : (Brush)FindResource("Ink");
+        LatencyLabel.Text = model.LatencyLabel;
         LocalNode.Fill = StationBrush(model.Local.State);
         ProxyNode.Fill = StationBrush(model.Proxy.State);
         EgressNode.Fill = StationBrush(model.Egress.State);
@@ -54,7 +60,8 @@ public partial class NetworkPathInstrument : UserControl
         FaultPath.Data = faultData is null ? null : Geometry.Parse(faultData);
         FaultPath.Visibility = faultData is null ? Visibility.Collapsed : Visibility.Visible;
         UpdateMotion();
-        if (PortReadout.Text != previousPort) SettleReadout();
+        if (PortReadout.Text != previousPort) SettleReadout(PortReadout);
+        if (LatencyReadout.Text != previousLatency) SettleReadout(LatencyReadout);
     }
 
     // First-hop signature zigzag; must stay identical to the HealthyPath Data default in the XAML.
@@ -114,6 +121,8 @@ public partial class NetworkPathInstrument : UserControl
         ScanDot.Visibility = Visibility.Collapsed;
         PortReadout.BeginAnimation(UIElement.OpacityProperty, null);
         PortReadout.Opacity = 1;
+        LatencyReadout.BeginAnimation(UIElement.OpacityProperty, null);
+        LatencyReadout.Opacity = 1;
     }
 
     private void StartBreathe()
@@ -141,17 +150,17 @@ public partial class NetworkPathInstrument : UserControl
         ScanDot.BeginAnimation(Canvas.TopProperty, y);
     }
 
-    private void SettleReadout()
+    private void SettleReadout(TextBlock readout)
     {
-        if (!Motion.Enabled || !IsLoaded) { PortReadout.Opacity = 1; return; }
+        if (!Motion.Enabled || !IsLoaded) { readout.Opacity = 1; return; }
         var anim = new DoubleAnimation(0, 1, new Duration(TimeSpan.FromSeconds(0.3)))
         { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
         anim.Completed += (_, _) =>
         {
-            PortReadout.BeginAnimation(UIElement.OpacityProperty, null);
-            PortReadout.Opacity = 1;
+            readout.BeginAnimation(UIElement.OpacityProperty, null);
+            readout.Opacity = 1;
         };
-        PortReadout.BeginAnimation(UIElement.OpacityProperty, anim);
+        readout.BeginAnimation(UIElement.OpacityProperty, anim);
     }
 
     private Brush StationBrush(PathStationState state) => state switch

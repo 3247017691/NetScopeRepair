@@ -20,6 +20,10 @@ public sealed record AppSettings
     /// <summary>Null keeps the platform default. Forcing a family is not enforced by M1 transport.</summary>
     public string? AddressFamily { get; init; }
 
+    /// <summary>Empty uses the built-in domestic endpoint for the repair page's proxy-port test.
+    /// A custom URL must be http(s) without credentials; it is only contacted during repair checks.</summary>
+    public string ProxyTestEndpoint { get; init; } = string.Empty;
+
     /// <summary>Null asks the user on close; true hides to tray, false exits.</summary>
     public bool? HideOnClose { get; init; }
 

@@ -16,6 +16,7 @@ public sealed class SettingsViewModel : ViewModelBase
     private string _targetEndpoint = "";
     private string _expectedStatus = "204";
     private string _explicitProxy = "";
+    private string _proxyTestEndpoint = "";
     private int _familyIndex;
     private bool? _hideOnClose;
     private bool _loading;
@@ -75,6 +76,18 @@ public sealed class SettingsViewModel : ViewModelBase
         get => _explicitProxy;
         set => Set(ref _explicitProxy, value);
     }
+
+    /// <summary>Repair-page proxy-port test URL. Empty keeps the built-in domestic default.</summary>
+    public string ProxyTestEndpoint
+    {
+        get => _proxyTestEndpoint;
+        set => Set(ref _proxyTestEndpoint, value);
+    }
+
+    public string ProxyTestCaption =>
+        "修复页体检/自检判断「代理端口是否真的能用」时访问的 URL（经该端口代理发起真实请求）。"
+        + "留空使用内置默认 " + NetScope.Maintenance.ProxyPortTester.DefaultEndpoint + "（国内可达）；"
+        + "保存设置不会发起请求，只有体检/执行修复时才会访问。";
 
     public int FamilyIndex
     {
@@ -149,6 +162,7 @@ public sealed class SettingsViewModel : ViewModelBase
             TargetEndpoint = settings.ProbeTargetEndpoint;
             ExpectedStatus = settings.ExpectedStatus.ToString();
             ExplicitProxy = settings.ExplicitProxyEndpoint ?? "";
+            ProxyTestEndpoint = settings.ProxyTestEndpoint;
             FamilyIndex = settings.AddressFamily switch
             {
                 "ipv4" => 1,
@@ -235,6 +249,16 @@ public sealed class SettingsViewModel : ViewModelBase
             return false;
         }
 
+        var proxyTest = ProxyTestEndpoint.Trim();
+        if (proxyTest.Length > 0
+            && (!Uri.TryCreate(proxyTest, UriKind.Absolute, out var proxyTestUri)
+                || proxyTestUri.Scheme is not ("http" or "https")
+                || !string.IsNullOrEmpty(proxyTestUri.UserInfo)))
+        {
+            error = "代理测试端点需为 http(s) URL，且不能包含用户名或密码；留空使用内置默认。";
+            return false;
+        }
+
         settings = new AppSettings
         {
             ObservationInterval = TimeSpan.FromSeconds(seconds),
@@ -242,6 +266,7 @@ public sealed class SettingsViewModel : ViewModelBase
             ProbeTargetEndpoint = target,
             ExpectedStatus = status,
             ExplicitProxyEndpoint = proxy.Length == 0 ? null : proxy,
+            ProxyTestEndpoint = proxyTest,
             AddressFamily = FamilyIndex switch
             {
                 1 => "ipv4",

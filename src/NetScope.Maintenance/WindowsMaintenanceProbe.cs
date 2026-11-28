@@ -28,9 +28,13 @@ public sealed class WindowsMaintenanceProbe : IMaintenanceProbe
         { "HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy" };
 
     private readonly ICommandRunner _runner;
+    private readonly Func<string?>? _proxyTestEndpoint;
 
-    public WindowsMaintenanceProbe(ICommandRunner? runner = null)
-        => _runner = runner ?? new WindowsCommandRunner();
+    public WindowsMaintenanceProbe(ICommandRunner? runner = null, Func<string?>? proxyTestEndpoint = null)
+    {
+        _runner = runner ?? new WindowsCommandRunner();
+        _proxyTestEndpoint = proxyTestEndpoint;
+    }
 
     /// <summary>Alias shapes of known proxy-client TUN adapters (same list as the verified desktop script).</summary>
     public const string TunAliasPattern = "Mihomo|Nice|农夫|Meta Tunnel|FlClash|Clash|Wintun|TUN|Verge";
@@ -91,11 +95,14 @@ public sealed class WindowsMaintenanceProbe : IMaintenanceProbe
         }
 
         int? working = null;
+        double? workingLatencyMs = null;
         foreach (var port in listening.OrderByDescending(port => port == 7890).ThenBy(port => port))
         {
-            if (await IsWorkingProxyAsync(port, cancellationToken).ConfigureAwait(false))
+            var test = await TestProxyAsync(port, cancellationToken).ConfigureAwait(false);
+            if (test.Working)
             {
                 working = port;
+                workingLatencyMs = test.LatencyMs;
                 break;
             }
         }
@@ -131,7 +138,8 @@ public sealed class WindowsMaintenanceProbe : IMaintenanceProbe
             notes,
             tuns,
             owners,
-            machine.BestRouteIndex);
+            machine.BestRouteIndex,
+            workingLatencyMs);
     }
 
     private static void ReportPinnedClientConfig(List<string> notes)
@@ -270,7 +278,8 @@ try { $src5=[string](Find-NetRoute -RemoteIPAddress '223.5.5.5' | Select-Object 
             var dns = facts.Dns.FirstOrDefault(item => item.Index == iface.Index)?.Servers ?? Array.Empty<string>();
             result.Add(new InterfaceSnapshot(
                 iface.Index, iface.Alias, route is not null, route?.NextHop ?? "",
-                iface.Metric, iface.Auto, iface.Dhcp, connectivity, addresses, dns));
+                iface.Metric, iface.Auto, iface.Dhcp, connectivity, addresses, dns,
+                iface.IgnoreDefaultRoutes));
         }
         if (facts.Routes.Count == 0) notes.Add("没有读到 IPv4 默认路由。");
         if (facts.Routes.Count > 1)
@@ -306,7 +315,8 @@ try { $src5=[string](Find-NetRoute -RemoteIPAddress '223.5.5.5' | Select-Object 
         }
     }
 
-    private static Task<bool> IsWorkingProxyAsync(int port, CancellationToken ct) => ProxyPortTester.IsWorkingAsync(port, null, ct);
+    private Task<ProxyProbeResult> TestProxyAsync(int port, CancellationToken ct)
+        => ProxyPortTester.TestAsync(port, null, ct, _proxyTestEndpoint?.Invoke());
 
     public static int ParsePort(string? value)
     {

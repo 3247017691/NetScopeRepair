@@ -92,6 +92,23 @@ public static class MaintenancePlanner
             }
         }
 
+        // ---- 1.6 Non-TUN adapters ignoring default routes ----
+        // Real incident: a proxy client wrote IgnoreDefaultRoutes=Enabled onto the PPPoE broadband
+        // adapter (ifIndex reuse), so dial-up connected but its default route was ignored. Report
+        // only — clearing it on physical/PPP adapters is outside the TUN-only write boundary.
+        foreach (var iface in snapshot.Interfaces)
+        {
+            if (iface.IgnoreDefaultRoutes != "Enabled") continue;
+            findings.Add(new Finding(
+                "NON_TUN_IGNORE_ROUTES", "非 TUN 网卡忽略默认路由：" + iface.Alias,
+                "if=" + iface.Index + " 的 IgnoreDefaultRoutes=Enabled：Windows 会忽略经此网卡学到的默认路由"
+                    + "（拨号/物理网卡不应有此设置，常见于代理客户端误写或接口编号复用）。只报告，不自动修改；"
+                    + "如需恢复请以管理员执行 Set-NetIPInterface -InterfaceIndex " + iface.Index
+                    + " -AddressFamily IPv4 -IgnoreDefaultRoutes Disabled。",
+                FindingSeverity.Critical,
+                new[] { "if=" + iface.Index + " " + iface.Alias, "ignore=Enabled", "conn=" + iface.Connectivity }));
+        }
+
         // ---- 2. Stale egress: old interface still holds a default route ----
         var defaultRoutes = snapshot.Interfaces
             .Where(item => item.HasDefaultRoute
@@ -218,6 +235,7 @@ public static class MaintenancePlanner
                 new Dictionary<string, string>
                 {
                     ["Index"] = tun.Index.ToString(),
+                    ["Alias"] = tun.Alias,
                     ["PreMetric"] = tun.InterfaceMetric.ToString(),
                     ["PreAuto"] = tun.AutomaticMetric,
                     ["PreIgnore"] = tun.IgnoreDefaultRoutes,

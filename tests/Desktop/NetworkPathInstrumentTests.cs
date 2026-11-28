@@ -120,6 +120,23 @@ public sealed class NetworkPathInstrumentTests
         Assert.True(len > geom.Bounds.Width);
     }
 
+    [Fact]
+    public void Both_readouts_are_named_so_apply_can_drive_them()
+    {
+        // The original defect: LatencyReadout was a dead XAML value Apply() never touched, and the
+        // label was anonymous. Both must stay named elements the code-behind can update.
+        XNamespace pres = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var doc = XDocument.Load(Path.Combine(RepoRoot(), "src", "NetScope.Desktop", "Controls", "NetworkPathInstrument.xaml"));
+        var names = doc.Descendants(pres + "TextBlock")
+            .Select(e => e.Attribute(x + "Name")?.Value)
+            .Where(name => name is not null)
+            .ToArray();
+        Assert.Contains("LatencyReadout", names);
+        Assert.Contains("LatencyLabel", names);
+        Assert.Contains("PortReadout", names);
+    }
+
     private static string RepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

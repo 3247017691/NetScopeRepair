@@ -7,10 +7,16 @@ namespace NetScope.Desktop;
 
 public partial class App : System.Windows.Application
 {
+    private const string InstanceMutexName = @"Local\NetScopeRepair.Desktop.SingleInstance";
+    private const string ShowSignalName = @"Local\NetScopeRepair.Desktop.ShowWindow";
+
     private AppServices? _services;
     private MainViewModel? _viewModel;
     private MainWindow? _window;
     private TrayController? _tray;
+    private Mutex? _instanceMutex;
+    private EventWaitHandle? _showSignal;
+    private RegisteredWaitHandle? _showRegistration;
     private bool _exiting;
     private bool _disposed;
 
@@ -56,6 +62,14 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        // Headless modes use isolated data roots and stay exempt from the single-instance gate.
+        if (!TryAcquireSingleInstance())
+        {
+            SignalExistingInstance();
+            Shutdown(0);
+            return;
+        }
+
         try
         {
             ShowShell();
@@ -82,6 +96,58 @@ public partial class App : System.Windows.Application
 
         // Local snapshots start with the app; no external probe is started automatically.
         _services.Session.Start(_services.Settings.ObservationInterval);
+
+        // A second launch signals this event instead of starting another repair-capable process.
+        if (_showSignal is not null)
+            _showRegistration = ThreadPool.RegisterWaitForSingleObject(
+                _showSignal, (_, _) => Dispatcher.BeginInvoke(ShowWindow), null,
+                Timeout.InfiniteTimeSpan, executeOnlyOnce: false);
+    }
+
+    /// <summary>One repair-capable desktop per session; a crashed holder's mutex is abandoned, not stuck.</summary>
+    private bool TryAcquireSingleInstance()
+    {
+        Mutex mutex;
+        try
+        {
+            mutex = new Mutex(initiallyOwned: false, InstanceMutexName);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // An elevated first instance owns the name; a non-elevated launch may not open it.
+            return false;
+        }
+        bool acquired;
+        try
+        {
+            acquired = mutex.WaitOne(TimeSpan.Zero);
+        }
+        catch (AbandonedMutexException)
+        {
+            acquired = true; // WaitOne still granted ownership from the dead process.
+        }
+        if (!acquired)
+        {
+            mutex.Dispose();
+            return false;
+        }
+        _instanceMutex = mutex;
+        // Created before the shell so a fast second launch always finds something to signal.
+        _showSignal = new EventWaitHandle(initialState: false, EventResetMode.AutoReset, ShowSignalName);
+        return true;
+    }
+
+    private static void SignalExistingInstance()
+    {
+        try
+        {
+            using var signal = EventWaitHandle.OpenExisting(ShowSignalName);
+            signal.Set();
+        }
+        catch (Exception exception) when (exception is WaitHandleCannotBeOpenedException or UnauthorizedAccessException)
+        {
+            // Still starting up, or owned by an elevated instance we cannot signal; tray is the fallback.
+        }
     }
 
     private async Task RenderScreensAsync(string directory)
@@ -262,6 +328,18 @@ public partial class App : System.Windows.Application
     {
         if (_disposed) return;
         _disposed = true;
+        _showRegistration?.Unregister(null);
+        _showRegistration = null;
+        _showSignal?.Dispose();
+        _showSignal = null;
+        if (_instanceMutex is not null)
+        {
+            // Ownership is per-thread: release on the acquiring (UI) thread before closing the handle.
+            try { _instanceMutex.ReleaseMutex(); }
+            catch (ApplicationException) { /* not owned — nothing to release */ }
+            _instanceMutex.Dispose();
+            _instanceMutex = null;
+        }
         _services?.Dispose();
         _services = null;
     }

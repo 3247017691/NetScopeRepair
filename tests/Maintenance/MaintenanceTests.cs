@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using NetScope.Maintenance;
 
 namespace NetScope.Maintenance.Tests;
@@ -39,6 +40,36 @@ public sealed class MaintenanceTests
 
     private static ProxyLayerSnapshot DeadEnv(string name = "HTTP_PROXY", string scope = "User", int port = 7890)
         => new(scope, name, "http://127.0.0.1:" + port, port, false);
+
+    [Fact]
+    public void Non_tun_adapter_ignoring_default_routes_is_reported_without_an_action()
+    {
+        // The real incident signature: PPPoE broadband adapter with IgnoreDefaultRoutes=Enabled.
+        // Active egress = the same adapter so the stale-egress rule stays quiet and only the new
+        // report-only finding is exercised.
+        var snapshot = Snapshot(activeEgress: 39, interfaces: new[]
+        {
+            Iface(39, "宽带连接", true, "NoTraffic", 35) with { IgnoreDefaultRoutes = "Enabled" },
+        });
+
+        var plan = MaintenancePlanner.Build(snapshot);
+
+        var finding = Assert.Single(plan.Findings, f => f.Code == "NON_TUN_IGNORE_ROUTES");
+        Assert.Equal(FindingSeverity.Critical, finding.Severity);
+        Assert.Contains("IgnoreDefaultRoutes Disabled", finding.Detail);
+        Assert.DoesNotContain(plan.Actions, a => a.Target == "if=39");
+    }
+
+    [Fact]
+    public void Normal_adapters_do_not_raise_the_ignore_routes_finding()
+    {
+        var plan = MaintenancePlanner.Build(Snapshot(interfaces: new[]
+        {
+            Iface(39, "宽带连接", true, "Internet", 35),
+        }));
+
+        Assert.DoesNotContain(plan.Findings, f => f.Code == "NON_TUN_IGNORE_ROUTES");
+    }
 
     [Fact]
     public void Dead_proxy_with_no_working_port_clears_env_and_disables_system_proxy()
@@ -599,6 +630,7 @@ public sealed class MaintenanceTests
     public async Task Restore_tun_priority_replays_the_original_three_fields()
     {
         var runner = new FakeCommandRunner();
+        runner.Results.Enqueue(new CommandResult(0, TunIdentityJson(7, "Mihomo", "Wintun Userspace Tunnel", "198.18.0.1"), ""));
         var executor = new WindowsMaintenanceExecutor(runner);
         var entry = new JournalEntry("TunPriority|7", "FixTunPriority", "", "if=7",
             "4225/Enabled/Enabled", "1/Disabled/Disabled", "7", DateTimeOffset.Now);
@@ -608,6 +640,82 @@ public sealed class MaintenanceTests
         Assert.True(ok);
         Assert.Contains(runner.Scripts, s => s.Contains("-AutomaticMetric Enabled"));
         Assert.Contains(runner.Commands, c => c.File == "netsh" && c.Args.Contains("ignoredefaultroutes=enabled"));
+    }
+
+    private static string TunIdentityJson(int index, string alias, string desc, string addr)
+        => "{\"Alias\":\"" + alias + "\",\"Desc\":\"" + desc + "\",\"Addrs\":[\"" + addr + "\"]}";
+
+    [Fact]
+    public async Task Restore_tun_priority_skips_when_the_index_now_belongs_to_a_pppoe_adapter()
+    {
+        // The real incident: ifIndex 39 was TUN when journaled, later reused by the broadband
+        // PPPoE adapter. Replaying IgnoreDefaultRoutes=Enabled onto it kills dial-up routing.
+        var runner = new FakeCommandRunner();
+        runner.Results.Enqueue(new CommandResult(0, TunIdentityJson(39, "宽带连接", "WAN Miniport (PPPOE)", "10.137.141.144"), ""));
+        var executor = new WindowsMaintenanceExecutor(runner);
+        var entry = new JournalEntry("TunPriority|39", "FixTunPriority", "", "if=39",
+            "0/Disabled/Enabled", "1/Disabled/Disabled", "39", DateTimeOffset.Now);
+
+        var (ok, message) = await executor.RestoreAsync(entry, CancellationToken.None);
+
+        Assert.False(ok);
+        Assert.Contains("不是 TUN 网卡", message);
+        Assert.DoesNotContain(runner.Scripts, s => s.Contains("Set-NetIPInterface"));
+        Assert.DoesNotContain(runner.Commands, c => c.File == "netsh");
+    }
+
+    [Fact]
+    public async Task Restore_tun_priority_skips_when_the_interface_is_gone_or_unreadable()
+    {
+        var runner = new FakeCommandRunner();
+        runner.Results.Enqueue(new CommandResult(0, "MISSING", ""));
+        var executor = new WindowsMaintenanceExecutor(runner);
+        var entry = new JournalEntry("TunPriority|40", "FixTunPriority", "", "if=40",
+            "0/Disabled/Enabled", "1/Disabled/Disabled", "40", DateTimeOffset.Now);
+
+        var (ok, message) = await executor.RestoreAsync(entry, CancellationToken.None);
+
+        Assert.False(ok);
+        Assert.Contains("跳过还原", message);
+        Assert.DoesNotContain(runner.Scripts, s => s.Contains("Set-NetIPInterface"));
+    }
+
+    [Fact]
+    public async Task Restore_metric_skips_when_the_recorded_alias_no_longer_matches()
+    {
+        var runner = new FakeCommandRunner();
+        runner.Results.Enqueue(new CommandResult(0, TunIdentityJson(18, "宽带连接", "WAN Miniport (PPPOE)", "10.0.0.2"), ""));
+        var executor = new WindowsMaintenanceExecutor(runner);
+        var entry = new JournalEntry("InterfaceMetric|18", "RaiseInterfaceMetric", "", "if=18",
+            "35/Enabled", "9000/Disabled", "18", DateTimeOffset.Now, Alias: "以太网");
+
+        var (ok, message) = await executor.RestoreAsync(entry, CancellationToken.None);
+
+        Assert.False(ok);
+        Assert.Contains("编号已复用", message);
+        Assert.DoesNotContain(runner.Scripts, s => s.Contains("Set-NetIPInterface"));
+    }
+
+    [Fact]
+    public async Task Restore_metric_proceeds_when_the_alias_matches_or_was_not_recorded()
+    {
+        var runner = new FakeCommandRunner();
+        // Each restore consumes two runner results: the identity read, then the restore script.
+        runner.Results.Enqueue(new CommandResult(0, TunIdentityJson(18, "以太网", "Realtek PCIe GbE", "192.168.38.238"), ""));
+        runner.Results.Enqueue(new CommandResult(0, "OK", ""));
+        runner.Results.Enqueue(new CommandResult(0, TunIdentityJson(19, "WLAN", "Intel Wi-Fi 6", "10.217.6.242"), ""));
+        var executor = new WindowsMaintenanceExecutor(runner);
+        var withAlias = new JournalEntry("InterfaceMetric|18", "RaiseInterfaceMetric", "", "if=18",
+            "35/Enabled", "9000/Disabled", "18", DateTimeOffset.Now, Alias: "以太网");
+        var legacy = new JournalEntry("InterfaceMetric|19", "RaiseInterfaceMetric", "", "if=19",
+            "35/Enabled", "9000/Disabled", "19", DateTimeOffset.Now);
+
+        var (okAliased, _) = await executor.RestoreAsync(withAlias, CancellationToken.None);
+        var (okLegacy, _) = await executor.RestoreAsync(legacy, CancellationToken.None);
+
+        Assert.True(okAliased);
+        Assert.True(okLegacy);
+        Assert.Equal(2, runner.Scripts.Count(s => s.Contains("Set-NetIPInterface")));
     }
 
     [Fact]
@@ -625,8 +733,13 @@ public sealed class MaintenanceTests
 
     private sealed class StubHandler(System.Net.HttpStatusCode code) : HttpMessageHandler
     {
+        public Uri? LastRequestUri { get; private set; }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-            => Task.FromResult(new HttpResponseMessage(code));
+        {
+            LastRequestUri = request.RequestUri;
+            return Task.FromResult(new HttpResponseMessage(code));
+        }
     }
 
     [Theory]
@@ -634,8 +747,30 @@ public sealed class MaintenanceTests
     [InlineData(System.Net.HttpStatusCode.NoContent, true)]
     [InlineData(System.Net.HttpStatusCode.BadGateway, false)]
     [InlineData(System.Net.HttpStatusCode.Forbidden, false)]
-    public async Task Only_200_204_from_gstatic_counts_as_a_working_proxy(System.Net.HttpStatusCode code, bool expected)
-        => Assert.Equal(expected, await ProxyPortTester.IsWorkingAsync(7890, new StubHandler(code), CancellationToken.None));
+    public async Task Only_200_204_counts_as_a_working_proxy_and_latency_is_measured(System.Net.HttpStatusCode code, bool expected)
+    {
+        var result = await ProxyPortTester.TestAsync(7890, new StubHandler(code), CancellationToken.None);
+
+        Assert.Equal(expected, result.Working);
+        if (expected)
+        {
+            Assert.NotNull(result.LatencyMs);
+            Assert.True(result.LatencyMs >= 0);
+        }
+        else Assert.Null(result.LatencyMs); // a failed path is honestly unmeasured, never a fake zero
+    }
+
+    [Fact]
+    public async Task Proxy_test_uses_the_injected_endpoint_and_defaults_to_a_domestic_one()
+    {
+        var custom = new StubHandler(System.Net.HttpStatusCode.NoContent);
+        await ProxyPortTester.TestAsync(7890, custom, CancellationToken.None, "https://example.test/generate_204");
+        Assert.Equal(new Uri("https://example.test/generate_204"), custom.LastRequestUri);
+
+        var fallback = new StubHandler(System.Net.HttpStatusCode.OK);
+        await ProxyPortTester.TestAsync(7890, fallback, CancellationToken.None);
+        Assert.Equal(new Uri(ProxyPortTester.DefaultEndpoint), fallback.LastRequestUri);
+    }
 
     [Fact]
     public async Task Canned_machine_json_from_the_runner_wires_tun_owners_and_best_route()
@@ -676,6 +811,211 @@ public sealed class MaintenanceTests
         Assert.Equal(1234, owner.Pid);
         Assert.Equal("verge-mihomo", owner.ProcessName);
         Assert.Equal("192.168.1.5", facts.SourceAddress4);
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:7890", RegistryValueKind.String)]
+    [InlineData("%USERPROFILE%\\bin", RegistryValueKind.ExpandString)]
+    public void Environment_value_kind_follows_the_dotnet_percent_rule(string value, RegistryValueKind expected)
+        => Assert.Equal(expected, WindowsMachineSettingsWriter.EnvironmentValueKind(value));
+
+    [Fact]
+    public async Task Clear_proxy_env_deletes_via_the_writer_and_keeps_the_old_value()
+    {
+        var writer = new FakeMachineSettingsWriter();
+        writer.SeedEnv("HTTP_PROXY", EnvironmentVariableTarget.User, "http://127.0.0.1:7890");
+        var executor = new WindowsMaintenanceExecutor(new FakeCommandRunner(), writer);
+        var action = EnvAction("ClearProxyEnv", "User", "HTTP_PROXY", "");
+
+        var result = await executor.ApplyAsync(action, CancellationToken.None);
+
+        Assert.True(result.Applied);
+        Assert.Equal("http://127.0.0.1:7890", result.Before);
+        Assert.Null(result.After);
+        var write = Assert.Single(writer.EnvWrites);
+        Assert.Equal(("HTTP_PROXY", (string?)null, EnvironmentVariableTarget.User), write);
+    }
+
+    [Fact]
+    public async Task Align_proxy_env_writes_the_machine_scope_value()
+    {
+        var writer = new FakeMachineSettingsWriter();
+        var executor = new WindowsMaintenanceExecutor(new FakeCommandRunner(), writer);
+        var action = EnvAction("AlignProxyEnv", "Machine", "HTTPS_PROXY", "http://127.0.0.1:7892");
+
+        var result = await executor.ApplyAsync(action, CancellationToken.None);
+
+        Assert.True(result.Applied);
+        var write = Assert.Single(writer.EnvWrites);
+        Assert.Equal(("HTTPS_PROXY", (string?)"http://127.0.0.1:7892", EnvironmentVariableTarget.Machine), write);
+    }
+
+    [Fact]
+    public async Task Disable_system_proxy_reads_the_dword_and_writes_zero()
+    {
+        var writer = new FakeMachineSettingsWriter();
+        writer.SeedInternet("ProxyEnable", "1");
+        var executor = new WindowsMaintenanceExecutor(new FakeCommandRunner(), writer);
+        var action = new RepairAction("DisableSystemProxy:HKCU\\ProxyEnable", "关闭系统代理", "", ActionRisk.Safe,
+            "DisableSystemProxy", "HKCU\\ProxyEnable", "1", "0", false, true, new Dictionary<string, string>());
+
+        var result = await executor.ApplyAsync(action, CancellationToken.None);
+
+        Assert.True(result.Applied);
+        Assert.Equal("1", result.Before);
+        var write = Assert.Single(writer.InternetWrites);
+        Assert.Equal(("ProxyEnable", "0", RegistryValueKind.DWord), write);
+    }
+
+    [Fact]
+    public async Task Set_system_proxy_server_writes_a_string_value()
+    {
+        var writer = new FakeMachineSettingsWriter();
+        writer.SeedInternet("ProxyServer", "127.0.0.1:7890");
+        var executor = new WindowsMaintenanceExecutor(new FakeCommandRunner(), writer);
+        var action = new RepairAction("SetSystemProxyServer:HKCU\\ProxyServer", "设置系统代理端口", "", ActionRisk.Safe,
+            "SetSystemProxyServer", "HKCU\\ProxyServer", "127.0.0.1:7890", "127.0.0.1:7892", false, true,
+            new Dictionary<string, string>());
+
+        var result = await executor.ApplyAsync(action, CancellationToken.None);
+
+        Assert.True(result.Applied);
+        Assert.Equal("127.0.0.1:7890", result.Before);
+        var write = Assert.Single(writer.InternetWrites);
+        Assert.Equal(("ProxyServer", "127.0.0.1:7892", RegistryValueKind.String), write);
+    }
+
+    [Fact]
+    public async Task Restore_env_replays_the_old_value_and_deletes_when_old_was_empty()
+    {
+        var writer = new FakeMachineSettingsWriter();
+        var executor = new WindowsMaintenanceExecutor(new FakeCommandRunner(), writer);
+        var withOld = new JournalEntry("EnvVar|User|HTTP_PROXY", "ClearProxyEnv", "User", "HTTP_PROXY",
+            "http://127.0.0.1:7890", null, "", FixedTime);
+        var withoutOld = new JournalEntry("EnvVar|User|HTTPS_PROXY", "AlignProxyEnv", "User", "HTTPS_PROXY",
+            null, "http://127.0.0.1:7892", "", FixedTime);
+
+        var (okOld, _) = await executor.RestoreAsync(withOld, CancellationToken.None);
+        var (okEmpty, _) = await executor.RestoreAsync(withoutOld, CancellationToken.None);
+
+        Assert.True(okOld);
+        Assert.True(okEmpty);
+        Assert.Equal(2, writer.EnvWrites.Count);
+        Assert.Equal(("HTTP_PROXY", (string?)"http://127.0.0.1:7890", EnvironmentVariableTarget.User), writer.EnvWrites[0]);
+        Assert.Equal(("HTTPS_PROXY", (string?)null, EnvironmentVariableTarget.User), writer.EnvWrites[1]);
+    }
+
+    [Fact]
+    public async Task Restore_system_proxy_enable_replays_the_old_dword()
+    {
+        var writer = new FakeMachineSettingsWriter();
+        var executor = new WindowsMaintenanceExecutor(new FakeCommandRunner(), writer);
+        var entry = new JournalEntry("Registry|HKCU\\ProxyEnable", "EnableSystemProxy", "", "ProxyEnable",
+            "1", "0", "", FixedTime);
+
+        var (ok, _) = await executor.RestoreAsync(entry, CancellationToken.None);
+
+        Assert.True(ok);
+        var write = Assert.Single(writer.InternetWrites);
+        Assert.Equal(("ProxyEnable", "1", RegistryValueKind.DWord), write);
+    }
+
+    private static RepairAction EnvAction(string kind, string scope, string name, string value)
+        => new(kind + ":" + scope + "\\" + name, kind + " " + scope + "\\" + name, "", ActionRisk.Safe,
+            kind, scope + "\\" + name, null, value.Length > 0 ? value : null, scope == "Machine", true,
+            new Dictionary<string, string> { ["Scope"] = scope, ["Name"] = name, ["Value"] = value });
+
+    [Fact]
+    public async Task An_env_batch_broadcasts_exactly_once_at_the_end()
+    {
+        var executor = new FakeExecutor();
+        using var temp = new TempJournal();
+        var snapshot = Snapshot(layers: new[] { DeadEnv() }, systemEnabled: true,
+            systemServer: "127.0.0.1:7890", systemPort: 7890);
+        var service = Service(snapshot, executor, temp.Store);
+        var plan = MaintenancePlanner.Build(snapshot);
+
+        await service.ApplyAsync(plan, null, false, CancellationToken.None);
+
+        Assert.Equal(1, executor.Broadcasts);
+    }
+
+    [Fact]
+    public async Task A_batch_without_env_changes_never_broadcasts()
+    {
+        var executor = new FakeExecutor();
+        var snapshot = Snapshot(interfaces: new[] { Iface(18, "以太网", true, "LocalNetwork", 35) });
+        var service = Service(snapshot, executor);
+        var plan = MaintenancePlanner.Build(snapshot);
+
+        await service.ApplyAsync(plan, null, false, CancellationToken.None);
+
+        Assert.Equal(0, executor.Broadcasts);
+    }
+
+    [Fact]
+    public async Task Restoring_env_entries_broadcasts_once()
+    {
+        var executor = new FakeExecutor();
+        using var temp = new TempJournal();
+        temp.Store.Save(new[]
+        {
+            new JournalEntry("EnvVar|User|HTTP_PROXY", "ClearProxyEnv", "User", "HTTP_PROXY",
+                "http://127.0.0.1:7890", null, "", FixedTime),
+        });
+        var service = Service(Snapshot(), executor, temp.Store);
+
+        var report = await service.RestoreAsync(false, CancellationToken.None);
+
+        Assert.Equal(1, report.Restored);
+        Assert.Equal(1, executor.Broadcasts);
+    }
+
+    [Fact]
+    public async Task Restoring_only_non_env_entries_never_broadcasts()
+    {
+        var executor = new FakeExecutor();
+        using var temp = new TempJournal();
+        temp.Store.Save(new[]
+        {
+            new JournalEntry("TunPriority|7", "FixTunPriority", "", "if=7",
+                "4225/Enabled/Enabled", "1/Disabled/Disabled", "7", FixedTime),
+        });
+        var service = Service(Snapshot(), executor, temp.Store);
+
+        await service.RestoreAsync(false, CancellationToken.None);
+
+        Assert.Equal(0, executor.Broadcasts);
+    }
+
+    [Fact]
+    public async Task Concurrent_saves_on_the_same_journal_merge_without_loss_or_temp_leftovers()
+    {
+        var path = TempJournal.NewPath();
+        var a = new MaintenanceJournalStore(path);
+        var b = new MaintenanceJournalStore(path);
+        try
+        {
+            var first = new JournalEntry("EnvVar|User|HTTP_PROXY", "ClearProxyEnv", "User", "HTTP_PROXY",
+                "http://old-1", null, "", FixedTime);
+            var second = new JournalEntry("EnvVar|User|HTTPS_PROXY", "ClearProxyEnv", "User", "HTTPS_PROXY",
+                "http://old-2", null, "", FixedTime);
+
+            var work = Task.WhenAll(Task.Run(() => a.Save(new[] { first })), Task.Run(() => b.Save(new[] { second })));
+            // A lock regression must fail the test, not hang the host forever.
+            var finished = await Task.WhenAny(work, Task.Delay(TimeSpan.FromSeconds(10)));
+            Assert.Same(work, finished);
+            await work;
+
+            var document = a.Load();
+            Assert.NotNull(document);
+            Assert.Equal(2, document!.Entries.Count);
+            Assert.Empty(Directory.GetFiles(Path.GetTempPath(), Path.GetFileName(path) + ".*.tmp"));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
     }
 
     private static PostCheckObservation GreenObs(int route = 21) => new(route, true, true, true, true, false);
@@ -737,6 +1077,36 @@ public sealed class MaintenanceTests
         { Commands.Add((fileName, arguments)); return Task.FromResult(Next()); }
         public Task<CommandResult> RunJsonAsync(string script, CancellationToken ct) => RunPowerShellAsync(script, ct);
         private CommandResult Next() => Results.Count > 0 ? Results.Dequeue() : new CommandResult(0, "OK", "");
+    }
+
+    private sealed class FakeMachineSettingsWriter : IMachineSettingsWriter
+    {
+        private readonly Dictionary<string, string?> _env = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string?> _internet = new(StringComparer.Ordinal);
+
+        public List<(string Name, string? Value, EnvironmentVariableTarget Scope)> EnvWrites { get; } = new();
+        public List<(string Name, string Value, RegistryValueKind Kind)> InternetWrites { get; } = new();
+
+        public void SeedEnv(string name, EnvironmentVariableTarget scope, string? value) => _env[scope + "|" + name] = value;
+        public void SeedInternet(string name, string? value) => _internet[name] = value;
+
+        public string? ReadEnvironmentVariable(string name, EnvironmentVariableTarget scope)
+            => _env.TryGetValue(scope + "|" + name, out var value) ? value : null;
+
+        public void WriteEnvironmentVariable(string name, string? value, EnvironmentVariableTarget scope)
+        {
+            _env[scope + "|" + name] = value;
+            EnvWrites.Add((name, value, scope));
+        }
+
+        public string? ReadInternetSettingsValue(string name)
+            => _internet.TryGetValue(name, out var value) ? value : null;
+
+        public void WriteInternetSettingsValue(string name, string value, RegistryValueKind kind)
+        {
+            _internet[name] = value;
+            InternetWrites.Add((name, value, kind));
+        }
     }
 
     private sealed class TempJournal : IDisposable
