@@ -1,0 +1,101 @@
+name: Publish GitHub Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version (SemVer, e.g. 1.1.1)"
+        required: true
+        default: "1.1.1"
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish-nuget-tool:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Resolve package version
+        id: ver
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $v = "${{ inputs.version }}".Trim().TrimStart('v')
+          } else {
+            $v = "${{ github.event.release.tag_name }}".Trim().TrimStart('v')
+          }
+          if ([string]::IsNullOrWhiteSpace($v)) { throw "Package version is empty" }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Resolved package version: $v"
+
+      - name: Publish NetScope.Cli (win-x64) and pack DotnetTool nupkg
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = "${{ steps.ver.outputs.version }}"
+          $work    = Join-Path $env:RUNNER_TEMP "netscope-pkg"
+          $stage   = Join-Path $work "stage"
+          $outDir  = Join-Path $work "nupkg"
+          New-Item -ItemType Directory -Path $stage, $outDir -Force | Out-Null
+
+          dotnet publish src/NetScope.Cli/NetScope.Cli.csproj -c Release -r win-x64 --no-self-contained -o $stage --nologo
+          Copy-Item packaging/DotnetToolSettings.xml (Join-Path $stage "DotnetToolSettings.xml") -Force
+          Copy-Item README.md (Join-Path $work "README.md") -Force
+          Copy-Item LICENSE   (Join-Path $work "LICENSE")   -Force
+
+          dotnet pack src/NetScope.Cli/NetScope.Cli.csproj -c Release --no-build --nologo `
+            "-p:NuspecFile=$((Resolve-Path packaging/NetScope.Cli.nuspec).Path)" `
+            "-p:NuspecBasePath=$work" `
+            "-p:NuspecProperties=version=$version" `
+            -o $outDir
+
+          Get-ChildItem $outDir
+
+      - name: Smoke-test DotnetTool installation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = "${{ steps.ver.outputs.version }}"
+          $outDir  = Join-Path $env:RUNNER_TEMP "netscope-pkg\nupkg"
+          $toolDir = Join-Path $env:RUNNER_TEMP "netscope-tool-smoke"
+          dotnet tool install NetScope.Cli --tool-path $toolDir --add-source $outDir --version $version
+          & (Join-Path $toolDir "netscope.exe") check
+
+      - name: Push NetScope.Cli to GitHub Packages
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = "${{ steps.ver.outputs.version }}"
+          $nupkg   = Join-Path $env:RUNNER_TEMP "netscope-pkg\nupkg\NetScope.Cli.$version.nupkg"
+          $owner   = "${{ github.repository_owner }}"
+
+          dotnet nuget add source "https://nuget.pkg.github.com/$owner/index.json" `
+            --name github `
+            --username "${{ github.actor }}" `
+            --password "$env:GITHUB_TOKEN" `
+            --store-password-in-clear-text
+
+          dotnet nuget push $nupkg --source github --skip-duplicate
+
+      - name: Verify published package via GitHub API
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $owner = "${{ github.repository_owner }}"
+          gh api "users/$owner/packages/nuget/NetScope.Cli" --jq '{name, package_type, visibility, html_url, repository: .repository.full_name}'
+          gh api "users/$owner/packages/nuget/NetScope.Cli/versions" --jq '.[] | {name, created_at}'

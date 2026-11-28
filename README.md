@@ -132,7 +132,35 @@ Get-FileHash .\NetScopeRepair-v1.1.1-win-x64.zip -Algorithm SHA256
 
 默认自动开始**本机只读快照**，不发起外部探测；关闭窗口隐藏到托盘继续观察，显式「退出」才停止采集。
 
-### 方式二：从源码运行
+### 方式二：通过 GitHub Packages 安装 CLI（`dotnet tool`）
+
+> 如需使用 **WPF 桌面图形界面**（`NetScope.Desktop.exe`），请使用上方 **方式一** 下载 Release 压缩包；GitHub Packages 提供的是跨终端全局可用的 `netscope` 命令行工具（包地址：[GitHub Packages · NetScope.Cli](https://github.com/3247017691/NetScopeRepair/packages)）。
+
+**前置条件**：安装 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)（或 .NET 10 Runtime），并准备一个具备 `read:packages` 权限的 GitHub Personal Access Token（GitHub Packages NuGet 源拉取包需进行身份认证）。
+
+```powershell
+# 1. 添加 GitHub Packages NuGet 源（需含 read:packages 权限的 GitHub Token）
+dotnet nuget add source "https://nuget.pkg.github.com/3247017691/index.json" `
+  --name github-netscope `
+  --username <你的GitHub用户名> `
+  --password <你的GitHub_PAT>
+
+# （如果已用 GitHub CLI 登录且具备 read:packages 权限，也可用 gh auth token 代替 PAT）
+# gh auth refresh -s read:packages
+# dotnet nuget add source "https://nuget.pkg.github.com/3247017691/index.json" `
+#   --name github-netscope `
+#   --username (gh api user --jq .login) `
+#   --password (gh auth token)
+
+# 2. 全局安装 netscope CLI 工具
+dotnet tool install -g NetScope.Cli --source github-netscope
+
+# 3. 后续升级与验证
+dotnet tool update -g NetScope.Cli --source github-netscope
+netscope help
+```
+
+### 方式三：从源码运行
 
 ```bash
 dotnet run --project src/NetScope.Desktop      # 桌面

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2012/06/nuspec.xsd">
+  <metadata>
+    <id>NetScope.Cli</id>
+    <version>$version$</version>
+    <authors>GMorning0602</authors>
+    <license type="expression">Apache-2.0</license>
+    <projectUrl>https://github.com/3247017691/NetScopeRepair</projectUrl>
+    <readme>README.md</readme>
+    <description>NetScope Repair CLI — Windows proxy network diagnostics and reversible repair tool (netscope).</description>
+    <tags>windows proxy network diagnostics repair clash mihomo tun cli dotnet-tool</tags>
+    <packageTypes>
+      <packageType name="DotnetTool" />
+    </packageTypes>
+    <repository type="git" url="https://github.com/3247017691/NetScopeRepair" />
+  </metadata>
+  <files>
+    <file src="stage\**\*" target="tools\net10.0\any" exclude="**\*.pdb" />
+    <file src="README.md" target="README.md" />
+    <file src="LICENSE" target="LICENSE" />
+  </files>
+</package>
